@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#10151f" />
+    <title>Road Rumble — 1v1 Car Combat</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <section id="main-menu" class="menu-screen">
+        <header class="hero">
+          <p class="eyebrow">ONLINE VEHICLE COMBAT</p>
+          <h1>ROAD <span>RUMBLE</span></h1>
+          <p class="subtitle">Choose your ride, find a rival, and own the arena.</p>
+        </header>
+
+        <section class="panel menu-panel">
+          <div class="identity-row">
+            <label for="username">DRIVER NAME</label>
+            <input id="username" maxlength="16" placeholder="Enter a username" autocomplete="nickname" />
+          </div>
+
+          <div class="car-picker">
+            <button id="previous-car" class="arrow-button" type="button" aria-label="Previous car">‹</button>
+            <div class="car-preview-wrap">
+              <canvas id="car-preview" width="460" height="205" aria-label="3D car preview"></canvas>
+              <p class="available-label">AVAILABLE VEHICLE</p>
+              <h2 id="car-name">RUMBLE ROADSTER</h2>
+              <p id="car-description">Balanced speed, handling, and armor.</p>
+            </div>
+            <button id="next-car" class="arrow-button" type="button" aria-label="Next car">›</button>
+          </div>
+          <button id="select-car" class="select-car" type="button">✓ SELECTED</button>
+
+          <details class="network-settings">
+            <summary>NETWORK SETTINGS <span>Firebase setup required</span></summary>
+            <label for="firebase-url">Firebase Realtime Database URL</label>
+            <input id="firebase-url" placeholder="https://your-project-default-rtdb.firebaseio.com" autocomplete="url" />
+            <small>Both players use the same database URL. It relays the match over the internet.</small>
+          </details>
+
+          <div class="menu-actions">
+            <button id="host-button" class="action-button host" type="button"><strong>HOST</strong><small>CREATE A ROOM</small></button>
+            <button id="open-join" class="action-button join" type="button"><strong>JOIN</strong><small>FIND A RIVAL</small></button>
+          </div>
+          <p id="menu-status" class="status">Select a car, enter your driver name, and choose HOST or JOIN.</p>
+        </section>
+
+        <section class="menu-help">
+          <span><b>WASD</b> DRIVE</span><span><b>HOLD RIGHT MOUSE</b> FIRE</span><span><b>100 HP</b> LAST CAR STANDING WINS</span>
+        </section>
+      </section>
+
+      <section id="join-screen" class="panel join-screen hidden">
+        <button id="back-to-menu" class="back-button" type="button">← BACK</button>
+        <p class="eyebrow">FIND A FIGHT</p>
+        <h2>JOIN A ROOM</h2>
+
+        <div class="join-by-code">
+          <label for="room-code">ROOM CODE</label>
+          <div><input id="room-code" maxlength="6" placeholder="E.G. 7KQ2MZ" autocomplete="off" /><button id="join-code" type="button">ENTER</button></div>
+        </div>
+
+        <div class="room-browser-heading">
+          <label for="host-search">SEARCH HOSTS</label>
+          <button id="refresh-rooms" type="button">REFRESH</button>
+        </div>
+        <input id="host-search" placeholder="Type a driver's name" autocomplete="off" />
+        <div id="room-list" class="room-list"><p class="empty-rooms">Enter your Firebase URL, then press REFRESH to see public rooms.</p></div>
+        <p id="join-status" class="status"></p>
+      </section>
+
+      <section id="game-panel" class="game-panel hidden">
+        <header class="hud-top">
+          <div class="player-card p1-card">
+            <div class="player-line"><span class="dot p1-dot"></span><strong id="p1-name">PLAYER 1</strong><b id="p1-health-text">100 HP</b></div>
+            <div class="health-track"><i id="p1-health"></i></div>
+          </div>
+          <div class="room-badge"><span>ROOM</span><strong id="room-display">------</strong><small id="match-status">WAITING FOR RIVAL</small></div>
+          <div class="player-card p2-card">
+            <div class="player-line"><b id="p2-health-text">100 HP</b><strong id="p2-name">PLAYER 2</strong><span class="dot p2-dot"></span></div>
+            <div class="health-track"><i id="p2-health"></i></div>
+          </div>
+        </header>
+
+        <div class="canvas-wrap">
+          <canvas id="game" aria-label="Road Rumble arena"></canvas>
+          <div id="countdown" class="countdown hidden"></div>
+          <div id="result-panel" class="result-panel hidden">
+            <p id="result-kicker">MATCH COMPLETE</p>
+            <h2 id="result-title">WINNER</h2>
+            <p id="result-message"></p>
+            <div><button id="play-again" type="button">PLAY AGAIN</button><button id="return-menu" type="button">RETURN TO MENU</button></div>
+          </div>
+        </div>
+        <footer class="hud-bottom">
+          <div><span class="key">WASD</span> DRIVE <span class="key">RMB</span> FIRE</div>
+          <div id="connection-status">CONNECTING…</div>
+          <div class="speed-readout"><small>SPEED</small><strong id="speed">0</strong><span>KM/H</span></div>
+          <button id="fullscreen-button" type="button">FULLSCREEN</button>
+        </footer>
+      </section>
+    </main>
+    <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+    <script src="game.js"></script>
+  </body>
+</html>
