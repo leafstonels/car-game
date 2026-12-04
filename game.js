@@ -336,7 +336,10 @@ function finishMatch(winner, now) {
 function simulateHost(dt, now) {
   if (state.match.status === 'waiting') { drive(state.cars.p1, localInput(), dt); resolveCarCollision(state.cars.p1, state.cars.p2); return; }
   if (state.match.status === 'countdown') {
-    if (now >= state.match.countdownEndsAt) { state.match.status = 'match'; roomMeta = { ...roomMeta, status: 'match' }; roomRequest('meta', 'PATCH', { status: 'match', hostSeenAt: now }).catch(networkError); }
+    // countdownEndsAt is stored as a Unix timestamp (Date.now()), so compare
+    // it with the same clock instead of performance.now() from the render loop.
+    const wallClockNow = Date.now();
+    if (wallClockNow >= state.match.countdownEndsAt) { state.match.status = 'match'; roomMeta = { ...roomMeta, status: 'match' }; roomRequest('meta', 'PATCH', { status: 'match', hostSeenAt: wallClockNow }).catch(networkError); }
     return;
   }
   if (state.match.status !== 'match') return;
@@ -397,7 +400,9 @@ function fitRenderer() { const box = gameCanvas.getBoundingClientRect(); if (box
 function gameLoop(now) {
   const dt = Math.min(.04, (now - lastFrame) / 1000); lastFrame = now;
   if (role === 'host') {
-    simulateHost(dt, now);
+    // Gameplay timestamps (countdown, cooldowns, projectile lifetime) use the
+    // Unix wall clock. `now` is performance.now(), which has a different zero.
+    simulateHost(dt, Date.now());
     if (room && now - lastStateSent > CONFIG.stateSendMs) { lastStateSent = now; sendState(); }
     if (room && now - lastHeartbeatSent > 1800) { lastHeartbeatSent = now; roomRequest('meta', 'PATCH', { hostSeenAt: lastHeartbeatSent }).catch(networkError); }
   } else if (role === 'guest' && room && now - lastInputSent > CONFIG.guestInputSendMs) { lastInputSent = now; sendGuestInput(localInput()); }
@@ -428,5 +433,7 @@ window.addEventListener('blur', () => { for (const key of Object.keys(keys)) key
 window.addEventListener('contextmenu', event => { if (!ui.game.classList.contains('hidden')) event.preventDefault(); });
 window.addEventListener('resize', fitRenderer); document.addEventListener('fullscreenchange', fitRenderer);
 
-ui.firebase.value = localStorage.getItem('road-rumble-database-url') || '';
+const DEFAULT_DATABASE_URL = 'https://game-test-db8dd-default-rtdb.firebaseio.com';
+const savedDatabaseUrl = localStorage.getItem('road-rumble-database-url');
+ui.firebase.value = savedDatabaseUrl && !savedDatabaseUrl.includes('your-project-default') ? savedDatabaseUrl : DEFAULT_DATABASE_URL;
 updateCarPicker(); requestAnimationFrame(gameLoop);
