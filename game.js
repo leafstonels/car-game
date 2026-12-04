@@ -50,6 +50,8 @@ let stateWriteInFlight = false;
 let inputWriteInFlight = false;
 let lastPresencePoll = 0;
 let lastGuestMetaPoll = 0;
+let inputStream = null;
+let stateStream = null;
 let roomListCache = [];
 let lastFrame = performance.now();
 let lastStateSent = 0;
@@ -256,14 +258,58 @@ async function joinRoom() {
     state = existing.state || createRoundState('waiting'); roomMeta = { ...existing.meta, guestName: name }; showGame(); updateHud(); ui.connection.textContent = 'JOINED — WAITING FOR HOST'; startGuestPolling();
   } catch { setJoinStatus('That room is unavailable. Refresh the list or check the room code.'); role = null; }
 }
-function startHostPolling() { clearInterval(roomTimer); lastPresencePoll = 0; roomTimer = setInterval(hostPoll, 110); }
-function startGuestPolling() { clearInterval(roomTimer); lastGuestMetaPoll = 0; roomTimer = setInterval(guestPoll, 110); }
+function closeRealtimeStreams() {
+  if (inputStream) inputStream.close();
+  if (stateStream) stateStream.close();
+  inputStream = null; stateStream = null;
+}
+function bindFirebaseStream(stream, handler) {
+  // Firebase REST emits named SSE events (`put` and `patch`), not only the
+  // browser's default `message` event.
+  stream.addEventListener('put', handler);
+  stream.addEventListener('patch', handler);
+  stream.onmessage = handler;
+}
+function openHostInputStream() {
+  if (!window.EventSource || !room) return;
+  if (inputStream) inputStream.close();
+  inputStream = new EventSource(roomUrl('inputs/p2'));
+  const handleInputEvent = event => {
+    try {
+      const packet = JSON.parse(event.data);
+      if (packet.data) remoteInput = packet.data;
+    } catch { /* keep the previous input until the next event */ }
+  };
+  bindFirebaseStream(inputStream, handleInputEvent);
+  inputStream.onerror = () => {
+    inputStream?.close(); inputStream = null;
+    ui.connection.textContent = 'INPUT STREAM RECONNECTING…';
+  };
+}
+function openGuestStateStream() {
+  if (!window.EventSource || !room) return;
+  if (stateStream) stateStream.close();
+  stateStream = new EventSource(roomUrl('state'));
+  const handleStateEvent = event => {
+    try {
+      const packet = JSON.parse(event.data);
+      if (packet.data) applyGuestSnapshot(packet.data);
+    } catch { /* keep the last valid snapshot */ }
+  };
+  bindFirebaseStream(stateStream, handleStateEvent);
+  stateStream.onerror = () => {
+    stateStream?.close(); stateStream = null;
+    ui.connection.textContent = 'STATE STREAM RECONNECTING…';
+  };
+}
+function startHostPolling() { closeRealtimeStreams(); openHostInputStream(); clearInterval(roomTimer); lastPresencePoll = 0; roomTimer = setInterval(hostPoll, 600); hostPoll(); }
+function startGuestPolling() { closeRealtimeStreams(); openGuestStateStream(); clearInterval(roomTimer); lastGuestMetaPoll = 0; roomTimer = setInterval(guestPoll, 600); guestPoll(); }
 async function hostPoll() {
   if (roomPollInFlight || !room) return; roomPollInFlight = true;
   try {
-    // Read the fast-changing input endpoint instead of downloading the full
-    // room snapshot on every tick.
-    remoteInput = await roomRequest('inputs/p2') || blankInput();
+    // Live input arrives through Firebase's event stream. REST is only used
+    // for low-frequency presence and room lifecycle metadata.
+    if (!inputStream) { remoteInput = await roomRequest('inputs/p2') || blankInput(); openHostInputStream(); }
     const currentTime = Date.now();
     if (currentTime - lastPresencePoll > 600) {
       lastPresencePoll = currentTime;
@@ -280,10 +326,13 @@ async function hostPoll() {
 async function guestPoll() {
   if (roomPollInFlight || !room) return; roomPollInFlight = true;
   try {
-    // The guest only needs the compact state snapshot at gameplay frequency.
-    const nextState = await roomRequest('state');
-    if (!nextState) { ui.connection.textContent = 'HOST ENDED THE ROOM'; roomPollInFlight = false; return; }
-    applyGuestSnapshot(nextState);
+    // Live state arrives through Firebase's event stream. Keep a REST fallback
+    // for browsers/networks that do not keep EventSource connected.
+    if (!stateStream) {
+      const nextState = await roomRequest('state');
+      if (!nextState) { ui.connection.textContent = 'HOST ENDED THE ROOM'; roomPollInFlight = false; return; }
+      applyGuestSnapshot(nextState); openGuestStateStream();
+    }
     const currentTime = Date.now();
     if (currentTime - lastGuestMetaPoll > 600) { lastGuestMetaPoll = currentTime; roomMeta = { ...roomMeta, ...(await roomRequest('meta') || {}) }; }
     updateHud();
@@ -311,7 +360,10 @@ function applyGuestSnapshot(nextState) {
   } else {
     // Reconcile gently instead of snapping the locally predicted car back to
     // the last REST snapshot. Health/elimination remain fully authoritative.
-    const correction = .28;
+    const positionError = Math.hypot(authoritativeCar.x - guestPrediction.x, authoritativeCar.z - guestPrediction.z);
+    // Small drift is smoothed; a large correction snaps immediately so the
+    // guest never spends seconds visibly travelling toward an old position.
+    const correction = positionError > 4 ? 1 : .55;
     guestPrediction.x += (authoritativeCar.x - guestPrediction.x) * correction;
     guestPrediction.z += (authoritativeCar.z - guestPrediction.z) * correction;
     guestPrediction.speed += (authoritativeCar.speed - guestPrediction.speed) * correction;
@@ -328,7 +380,7 @@ function applyGuestSnapshot(nextState) {
 function closeRoomAndReturn() {
   if (role === 'host' && room) roomRequest('meta', 'PATCH', { status: 'closed', hostSeenAt: Date.now() }).catch(() => {});
   if (role === 'guest' && room) roomRequest('players/p2', 'PATCH', { leftAt: Date.now() }).catch(() => {});
-  clearInterval(roomTimer); roomTimer = null; room = ''; role = null; roomMeta = null; remoteInput = blankInput(); guestPrediction = null; state = createRoundState('waiting'); hideResult(); showMenu();
+  closeRealtimeStreams(); clearInterval(roomTimer); roomTimer = null; room = ''; role = null; roomMeta = null; remoteInput = blankInput(); guestPrediction = null; state = createRoundState('waiting'); hideResult(); showMenu();
 }
 
 // ----- Simulation ----------------------------------------------------------
