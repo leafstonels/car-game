@@ -1,16 +1,7 @@
 /*
  * Road Rumble — a static, Firebase-relayed 1v1 prototype.
- *
- * Netcode model (v2)
- *  - Each player owns the movement of their own car, so controls never wait on
- *    the network. The car's pose is streamed to the other side.
- *  - Remote cars and projectiles are drawn slightly in the past from a small
- *    snapshot buffer and interpolated, so 15-20 Hz updates still look smooth.
- *  - The room host stays the referee for hits, health, round flow and winner.
- *    Guest shots are spawned locally for instant feedback; the host confirms them.
- *
- * The host is still trusted, so a production anti-cheat build needs a real
- * server (for example Node + Colyseus) to run the simulation instead.
+ * The room host simulates combat; a production anti-cheat build needs a real
+ * server (for example Node + Colyseus) to move this simulation off the host.
  */
 
 const CONFIG = Object.freeze({
@@ -19,16 +10,10 @@ const CONFIG = Object.freeze({
   fireCooldownMs: 1000,
   projectileSpeed: 42,
   projectileLifetimeMs: 1700,
-  hitRadius: 2.4, // was 2.15; a little forgiveness for network delay
-  // Firebase REST is still one HTTPS request per update, so these are the
-  // *attempted* rates. Writes are coalesced: if a request is still in flight,
-  // the newest data goes out the moment it finishes (never a stale queue).
-  stateSendMs: 66, // host -> guest snapshots (~15 Hz)
-  guestPoseSendMs: 50, // guest -> host pose (~20 Hz)
-  // The opponent is drawn this far in the past; it adapts to the update rate.
-  interpDelayMinMs: 100,
-  interpDelayMaxMs: 260,
-  maxExtrapolationMs: 250,
+  // Firebase REST is not a low-latency socket. Keep a modest cadence so
+  // state and input requests do not starve one another.
+  stateSendMs: 100,
+  guestInputSendMs: 100,
   countdownMs: 3600,
   arena: { halfWidth: 36, halfDepth: 21 },
 });
@@ -49,107 +34,6 @@ const ui = {
   countdown: $('#countdown'), result: $('#result-panel'), resultTitle: $('#result-title'), resultMessage: $('#result-message'),
 };
 
-// ----- Netcode helpers -----------------------------------------------------
-// netcode-helpers:start
-const r2 = value => Math.round(value * 100) / 100;
-const r3 = value => Math.round(value * 1000) / 1000;
-const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
-const wrapAngle = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
-function poseOf(car) { return { x: car.x, z: car.z, angle: car.angle, speed: car.speed }; }
-function clampPose(pose) {
-  return {
-    x: clamp(pose.x, -CONFIG.arena.halfWidth + 2, CONFIG.arena.halfWidth - 2),
-    z: clamp(pose.z, -CONFIG.arena.halfDepth + 2, CONFIG.arena.halfDepth - 2),
-    angle: pose.angle,
-    speed: clamp(pose.speed, -10, 30),
-  };
-}
-// Firebase turns arrays into index-keyed objects and drops empty ones.
-function asArray(value) {
-  if (!value) return [];
-  if (Array.isArray(value)) return value.filter(Boolean);
-  return Object.keys(value).sort((a, b) => a - b).map(key => value[key]).filter(Boolean);
-}
-
-// Firebase REST streams send `put` (replace at path) and `patch` (merge at path)
-// events whose paths are relative to the URL being listened to. Keeping a local
-// copy and applying each event correctly means partial updates can never be
-// mistaken for a complete document.
-function cloneContainer(value) {
-  if (!value || typeof value !== 'object') return {};
-  return Array.isArray(value) ? Object.assign({}, value) : { ...value };
-}
-function applyStreamPacket(type, cache, packet) {
-  const path = String(packet.path || '/').split('/').filter(Boolean);
-  const data = packet.data;
-  const merge = (target, patch) => {
-    for (const [key, value] of Object.entries(patch || {})) { if (value === null) delete target[key]; else target[key] = value; }
-    return target;
-  };
-  if (!path.length) return type === 'patch' ? merge(cloneContainer(cache), data) : data;
-  const root = cloneContainer(cache);
-  let node = root;
-  for (let i = 0; i < path.length - 1; i++) { node[path[i]] = cloneContainer(node[path[i]]); node = node[path[i]]; }
-  const leaf = path[path.length - 1];
-  if (type === 'patch') node[leaf] = merge(cloneContainer(node[leaf]), data);
-  else if (data === null) delete node[leaf];
-  else node[leaf] = data;
-  return root;
-}
-
-// Buffers poses from the other player and answers "where was the car at time T?"
-// Samples are placed on the *sender's* timeline (sentAt) shifted by the smallest
-// delay seen so far, so bursty network arrival does not turn into visible stutter
-// and unsynchronised device clocks do not matter.
-class RemoteTrack {
-  constructor() { this.reset(); }
-  reset() { this.samples = []; this.offset = null; this.lastSentAt = 0; this.interval = 66; this.renderTime = null; this.lastNow = 0; }
-  // How far in the past the opponent is drawn: ~2 update intervals, clamped.
-  get delay() { return clamp(this.interval * 1.8, CONFIG.interpDelayMinMs, CONFIG.interpDelayMaxMs); }
-  // The time we are drawing. It always moves forward, and when the wanted delay changes it
-  // speeds up or slows down by at most 15% instead of jumping (a jump back = a visible rewind).
-  clock(now) {
-    const target = now - this.delay;
-    if (this.renderTime === null || Math.abs(target - this.renderTime) > 600) { this.renderTime = target; this.lastNow = now; return target; }
-    const dt = Math.max(0, now - this.lastNow); this.lastNow = now;
-    const next = this.renderTime + dt;
-    this.renderTime = next + clamp(target - next, -dt * .15, dt * .15);
-    return this.renderTime;
-  }
-  push(pose, sentAt) {
-    const received = performance.now();
-    if (!Number.isFinite(sentAt) || sentAt <= 0) sentAt = Date.now();
-    const raw = received - sentAt;
-    this.offset = this.offset === null ? raw : Math.min(this.offset + .5, raw);
-    let t = sentAt + this.offset;
-    const last = this.samples[this.samples.length - 1];
-    if (last) {
-      if (sentAt <= this.lastSentAt) return last.t; // duplicate or out of order
-      t = Math.max(t, last.t + 1);
-      this.interval += (Math.min(sentAt - this.lastSentAt, 600) - this.interval) * .1;
-    }
-    this.lastSentAt = sentAt;
-    this.samples.push({ t, x: pose.x, z: pose.z, angle: pose.angle, speed: pose.speed });
-    while (this.samples.length > 2 && (this.samples.length > 64 || this.samples[1].t < received - 1500)) this.samples.shift();
-    return t;
-  }
-  sample(time) {
-    const s = this.samples;
-    if (!s.length) return null;
-    const first = s[0], last = s[s.length - 1];
-    if (time <= first.t) return first;
-    if (time >= last.t) { // ran out of data: coast briefly along the last heading
-      const ahead = Math.min(time - last.t, CONFIG.maxExtrapolationMs) / 1000;
-      return clampPose({ x: last.x + Math.sin(last.angle) * last.speed * ahead, z: last.z + Math.cos(last.angle) * last.speed * ahead, angle: last.angle, speed: last.speed });
-    }
-    let i = s.length - 1;
-    while (i > 0 && s[i - 1].t > time) i--;
-    const a = s[i - 1], b = s[i], k = (time - a.t) / (b.t - a.t || 1);
-    return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, angle: a.angle + wrapAngle(b.angle - a.angle) * k, speed: a.speed + (b.speed - a.speed) * k };
-  }
-}
-// netcode-helpers:end
-
 const keys = Object.create(null);
 let fireHeld = false;
 let selectedCarIndex = 0;
@@ -164,8 +48,6 @@ let roomTimer = null;
 let roomPollInFlight = false;
 let stateWriteInFlight = false;
 let inputWriteInFlight = false;
-let stateWriteQueued = false;
-let inputWriteQueued = false;
 let lastPresencePoll = 0;
 let lastGuestMetaPoll = 0;
 let inputStream = null;
@@ -176,22 +58,7 @@ let lastStateSent = 0;
 let lastInputSent = 0;
 let lastHeartbeatSent = 0;
 
-// Netcode v2 state
-const remoteTrack = new RemoteTrack(); // buffered poses of the *other* player
-let remoteDisplay = null;     // that player's interpolated pose for this frame
-let snapshotT = 0;            // guest: timeline position of the newest host snapshot
-let guestShots = [];          // guest: own shots, spawned locally for instant feedback
-let guestShotSeq = 0;         // guest: counts shots so the host can spot new ones
-let guestCooldownUntil = 0;   // guest: local fire cooldown (guest clock)
-let lastGuestShot = null;     // guest: spawn data re-sent with every pose packet
-let lastGuestHeartbeat = 0;
-let lastP2ShotSeq = 0;        // host: last guest shot already processed
-let p2LastShotAt = 0;         // host: when that shot arrived (host clock)
-let netMs = 0;                // smoothed Firebase write latency shown in the HUD
-let lastNetworkError = -1e9;
-
-// The guest's packet: its own car pose (it owns its movement) plus the latest shot it fired.
-function blankInput() { return { pose: false, round: 0, x: 0, z: 0, angle: 0, speed: 0, shotSeq: 0, shotX: 0, shotZ: 0, shotAngle: 0, sentAt: 0 }; }
+function blankInput() { return { up: false, down: false, left: false, right: false, fire: false, sentAt: 0 }; }
 function makeCar(id, x, z, angle, vehicle) {
   return { id, x, z, angle, speed: 0, health: CONFIG.maxHealth, cooldownUntil: 0, eliminated: false, vehicle: vehicle.id };
 }
@@ -199,8 +66,8 @@ function createRoundState(status = 'waiting') {
   const p1Car = vehicleById(roomMeta?.hostVehicle || selectedCar().id);
   const p2Car = vehicleById(roomMeta?.guestVehicle || selectedCar().id);
   return {
-    version: 2,
-    match: { status, countdownEndsAt: 0, winner: null, finishedAt: 0, round: 0 },
+    version: 1,
+    match: { status, countdownEndsAt: 0, winner: null, finishedAt: 0 },
     cars: {
       p1: makeCar('p1', 0, -15, 0, p1Car),
       p2: makeCar('p2', 0, 15, Math.PI, p2Car),
@@ -249,6 +116,7 @@ async function publicRoomsRequest() {
 function playerRecord(name) {
   return { id: randomId('driver'), name, vehicle: selectedCar().id, joinedAt: Date.now(), lastSeenAt: Date.now() };
 }
+
 // ----- Three.js arena ------------------------------------------------------
 const gameCanvas = $('#game');
 const scene = new THREE.Scene();
@@ -326,8 +194,7 @@ const previewRenderer = new THREE.WebGLRenderer({ canvas: previewCanvas, antiali
 previewScene.add(new THREE.HemisphereLight('#ffffff', '#46602d', 3)); const previewSun = new THREE.DirectionalLight('#fff7d8', 2.5); previewSun.position.set(5,8,6); previewScene.add(previewSun);
 let previewCar = makeCarModel(CARS[0].color, CARS[0].accent); previewScene.add(previewCar);
 const previewGround = new THREE.Mesh(new THREE.CircleGeometry(5.3, 48), new THREE.MeshStandardMaterial({ color: '#71aa55', roughness: 1 })); previewGround.rotation.x = -Math.PI / 2; previewGround.position.y = -.04; previewScene.add(previewGround);
-// Only draw the menu preview while the menu is visible (it used to keep a second WebGL scene running during matches).
-function animatePreview(time) { if (!ui.menu.classList.contains('hidden')) { previewCar.rotation.y = time * .0007; previewRenderer.render(previewScene, previewCamera); } requestAnimationFrame(animatePreview); }
+function animatePreview(time) { previewCar.rotation.y = time * .0007; previewRenderer.render(previewScene, previewCamera); requestAnimationFrame(animatePreview); }
 requestAnimationFrame(animatePreview);
 
 // ----- Menu and room browser ---------------------------------------------
@@ -372,9 +239,8 @@ async function refreshRooms() {
 async function hostRoom() {
   const name = validatePlayer(ui.menuStatus); if (!name || !databaseReady(ui.menuStatus)) return;
   role = 'host'; room = randomRoom(); roomMeta = { hostName: name, hostVehicle: selectedCar().id, guestName: '', guestVehicle: '', public: true, status: 'waiting', createdAt: Date.now(), hostSeenAt: Date.now() }; state = createRoundState('waiting');
-  remoteInput = blankInput(); remoteTrack.reset(); lastP2ShotSeq = 0; p2LastShotAt = 0;
   setMenuStatus('Creating your public room…');
-  const record = { meta: roomMeta, players: { p1: playerRecord(name) }, inputs: { p1: blankInput(), p2: blankInput() }, state: packState(), requests: {} };
+  const record = { meta: roomMeta, players: { p1: playerRecord(name) }, inputs: { p1: blankInput(), p2: blankInput() }, state, requests: {} };
   try {
     await roomRequest('', 'PUT', record); showGame(); updateHud(); ui.connection.textContent = 'ROOM ONLINE — WAITING FOR RIVAL'; startHostPolling();
   } catch { setMenuStatus('Could not reach Firebase. Check the database URL and rules.'); role = null; }
@@ -384,13 +250,12 @@ async function joinRoom() {
   room = cleanCode(ui.roomCode.value); ui.roomCode.value = room;
   if (room.length < 4) { setJoinStatus('Enter the host’s room code.'); return; }
   role = 'guest'; guestPrediction = null; setJoinStatus('Joining the room…');
-  guestShots = []; guestShotSeq = 0; guestCooldownUntil = 0; lastGuestShot = null; remoteTrack.reset();
   try {
     const existing = await roomRequest();
     if (!existing?.meta || existing.meta.status !== 'waiting' || existing.players?.p2) throw new Error('Unavailable room');
     await Promise.all([roomRequest('players/p2', 'PUT', playerRecord(name)), roomRequest('inputs/p2', 'PUT', blankInput())]);
     await roomRequest('meta', 'PATCH', { guestName: name, guestSeenAt: Date.now() });
-    state = existing.state ? normalizeState(existing.state) : createRoundState('waiting'); roomMeta = { ...existing.meta, guestName: name }; showGame(); updateHud(); ui.connection.textContent = 'JOINED — WAITING FOR HOST'; startGuestPolling();
+    state = existing.state || createRoundState('waiting'); roomMeta = { ...existing.meta, guestName: name }; showGame(); updateHud(); ui.connection.textContent = 'JOINED — WAITING FOR HOST'; startGuestPolling();
   } catch { setJoinStatus('That room is unavailable. Refresh the list or check the room code.'); role = null; }
 }
 function closeRealtimeStreams() {
@@ -398,26 +263,24 @@ function closeRealtimeStreams() {
   if (stateStream) stateStream.close();
   inputStream = null; stateStream = null;
 }
-function bindFirebaseStream(stream, onData) {
-  // Firebase REST emits named SSE events (`put` and `patch`). Each one is applied
-  // to a local copy of the listened-to node, and the *whole* node is handed on.
-  let cache = null;
-  const handle = event => {
-    try {
-      const packet = JSON.parse(event.data);
-      if (!packet || typeof packet !== 'object') return; // keep-alive
-      cache = applyStreamPacket(event.type, cache, packet);
-      if (cache && typeof cache === 'object') onData(cache);
-    } catch (error) { console.warn('Ignored a bad stream event:', error); }
-  };
-  stream.addEventListener('put', handle);
-  stream.addEventListener('patch', handle);
+function bindFirebaseStream(stream, handler) {
+  // Firebase REST emits named SSE events (`put` and `patch`), not only the
+  // browser's default `message` event.
+  stream.addEventListener('put', handler);
+  stream.addEventListener('patch', handler);
+  stream.onmessage = handler;
 }
 function openHostInputStream() {
   if (!window.EventSource || !room) return;
   if (inputStream) inputStream.close();
   inputStream = new EventSource(roomUrl('inputs/p2'));
-  bindFirebaseStream(inputStream, acceptGuestPacket);
+  const handleInputEvent = event => {
+    try {
+      const packet = JSON.parse(event.data);
+      if (packet.data) remoteInput = packet.data;
+    } catch { /* keep the previous input until the next event */ }
+  };
+  bindFirebaseStream(inputStream, handleInputEvent);
   inputStream.onerror = () => {
     inputStream?.close(); inputStream = null;
     ui.connection.textContent = 'INPUT STREAM RECONNECTING…';
@@ -427,7 +290,13 @@ function openGuestStateStream() {
   if (!window.EventSource || !room) return;
   if (stateStream) stateStream.close();
   stateStream = new EventSource(roomUrl('state'));
-  bindFirebaseStream(stateStream, applyGuestSnapshot);
+  const handleStateEvent = event => {
+    try {
+      const packet = JSON.parse(event.data);
+      if (packet.data) applyGuestSnapshot(packet.data);
+    } catch { /* keep the last valid snapshot */ }
+  };
+  bindFirebaseStream(stateStream, handleStateEvent);
   stateStream.onerror = () => {
     stateStream?.close(); stateStream = null;
     ui.connection.textContent = 'STATE STREAM RECONNECTING…';
@@ -438,9 +307,9 @@ function startGuestPolling() { closeRealtimeStreams(); openGuestStateStream(); c
 async function hostPoll() {
   if (roomPollInFlight || !room) return; roomPollInFlight = true;
   try {
-    // Live guest packets arrive through Firebase's event stream. REST is only used
+    // Live input arrives through Firebase's event stream. REST is only used
     // for low-frequency presence and room lifecycle metadata.
-    if (!inputStream) { acceptGuestPacket(await roomRequest('inputs/p2') || blankInput()); openHostInputStream(); }
+    if (!inputStream) { remoteInput = await roomRequest('inputs/p2') || blankInput(); openHostInputStream(); }
     const currentTime = Date.now();
     if (currentTime - lastPresencePoll > 600) {
       lastPresencePoll = currentTime;
@@ -474,75 +343,49 @@ async function guestPoll() {
 }
 function startCountdown() {
   if (role !== 'host') return;
-  const round = (state.match.round || 0) + 1; // lets both sides ignore packets from a previous round
-  state = createRoundState('countdown'); state.match.round = round; state.match.countdownEndsAt = Date.now() + CONFIG.countdownMs;
+  state = createRoundState('countdown'); state.match.countdownEndsAt = Date.now() + CONFIG.countdownMs;
   roomMeta = { ...roomMeta, status: 'countdown' };
-  remoteTrack.reset(); p2LastShotAt = 0;
-  sendState();
+  roomRequest('state', 'PUT', state).catch(networkError);
   roomRequest('meta', 'PATCH', { status: 'countdown', hostSeenAt: Date.now() }).catch(networkError);
   roomRequest('requests', 'PUT', {}).catch(networkError);
 }
-function networkError() { lastNetworkError = performance.now(); ui.connection.textContent = 'NETWORK ERROR — CHECK FIREBASE'; }
-function noteLatency(ms) { netMs = netMs ? netMs * .8 + ms * .2 : ms; }
-
-// ----- Snapshots: packing (host) and applying (guest) ------------------------
-function packCar(car) {
-  return { id: car.id, x: r2(car.x), z: r2(car.z), angle: r3(car.angle), speed: r2(car.speed), health: car.health, cooldownUntil: car.cooldownUntil, eliminated: car.eliminated, vehicle: car.vehicle };
-}
-function packState() {
-  return {
-    version: 2, sentAt: Date.now(), match: state.match,
-    cars: { p1: packCar(state.cars.p1), p2: packCar(state.cars.p2) },
-    projectiles: state.projectiles.map(p => ({ id: p.id, owner: p.owner, x: r2(p.x), z: r2(p.z), angle: r3(p.angle), createdAt: p.createdAt })),
-  };
-}
-function normalizeState(raw) {
-  const base = createRoundState('waiting');
-  return {
-    ...base, ...raw,
-    match: { ...base.match, ...(raw.match || {}) },
-    cars: { p1: { ...base.cars.p1, ...(raw.cars?.p1 || {}) }, p2: { ...base.cars.p2, ...(raw.cars?.p2 || {}) } },
-    projectiles: asArray(raw.projectiles),
-  };
-}
-function applyGuestSnapshot(raw) {
-  if (!raw?.match || !raw?.cars) return;
-  const next = normalizeState(raw);
-  const status = next.match.status, authoritative = next.cars.p2;
-  const roundChanged = next.match.round !== state.match.round;
-  if (!guestPrediction || roundChanged || status === 'waiting' || status === 'countdown') {
-    // New round (or nothing live yet): start from the host's positions.
-    guestPrediction = { ...authoritative }; guestShots = []; guestCooldownUntil = 0; remoteTrack.reset();
+function networkError() { ui.connection.textContent = 'NETWORK ERROR — CHECK FIREBASE'; }
+function applyGuestSnapshot(nextState) {
+  const authoritativeCar = nextState.cars?.p2;
+  if (!authoritativeCar) { state = nextState; return; }
+  const isLiveMatch = nextState.match?.status === 'match';
+  const wasLiveMatch = state.match?.status === 'match';
+  if (!guestPrediction || !isLiveMatch || !wasLiveMatch) {
+    guestPrediction = { ...authoritativeCar };
   } else {
-    // The guest owns its own movement, so the host's echo of it is ignored.
-    // Only the things the host decides are taken from the snapshot.
-    guestPrediction.health = authoritative.health;
-    guestPrediction.eliminated = authoritative.eliminated;
-    guestPrediction.vehicle = authoritative.vehicle;
+    // Reconcile gently instead of snapping the locally predicted car back to
+    // the last REST snapshot. Health/elimination remain fully authoritative.
+    const positionError = Math.hypot(authoritativeCar.x - guestPrediction.x, authoritativeCar.z - guestPrediction.z);
+    // Small drift is smoothed; a large correction snaps immediately so the
+    // guest never spends seconds visibly travelling toward an old position.
+    const correction = positionError > 4 ? 1 : .55;
+    guestPrediction.x += (authoritativeCar.x - guestPrediction.x) * correction;
+    guestPrediction.z += (authoritativeCar.z - guestPrediction.z) * correction;
+    guestPrediction.speed += (authoritativeCar.speed - guestPrediction.speed) * correction;
+    const angleError = Math.atan2(Math.sin(authoritativeCar.angle - guestPrediction.angle), Math.cos(authoritativeCar.angle - guestPrediction.angle));
+    guestPrediction.angle += angleError * correction;
+    guestPrediction.health = authoritativeCar.health;
+    guestPrediction.cooldownUntil = authoritativeCar.cooldownUntil;
+    guestPrediction.eliminated = authoritativeCar.eliminated;
+    guestPrediction.vehicle = authoritativeCar.vehicle;
   }
-  next.cars.p2 = guestPrediction;
-  snapshotT = status === 'match' ? remoteTrack.push(poseOf(next.cars.p1), next.sentAt) : performance.now();
-  if (guestShots.length) { // a shot the host has confirmed and later dropped has hit or expired
-    const hostIds = new Set(next.projectiles.map(p => p.id));
-    for (const shot of guestShots) { if (hostIds.has(shot.id)) shot.seen = true; else if (shot.seen) shot.dead = true; }
-  }
-  state = next;
+  nextState.cars.p2 = guestPrediction;
+  state = nextState;
 }
 function closeRoomAndReturn() {
   if (role === 'host' && room) roomRequest('meta', 'PATCH', { status: 'closed', hostSeenAt: Date.now() }).catch(() => {});
   if (role === 'guest' && room) roomRequest('players/p2', 'PATCH', { leftAt: Date.now() }).catch(() => {});
-  closeRealtimeStreams(); clearInterval(roomTimer); roomTimer = null; room = ''; role = null; roomMeta = null; remoteInput = blankInput(); guestPrediction = null;
-  guestShots = []; guestShotSeq = 0; guestCooldownUntil = 0; lastGuestShot = null; remoteTrack.reset(); remoteDisplay = null; stateWriteQueued = false; inputWriteQueued = false;
-  state = createRoundState('waiting'); hideResult(); showMenu();
+  closeRealtimeStreams(); clearInterval(roomTimer); roomTimer = null; room = ''; role = null; roomMeta = null; remoteInput = blankInput(); guestPrediction = null; state = createRoundState('waiting'); hideResult(); showMenu();
 }
 
 // ----- Simulation ----------------------------------------------------------
 function localInput() { return { up: !!keys.w, down: !!keys.s, left: !!keys.a, right: !!keys.d, fire: fireHeld, sentAt: Date.now() }; }
 function canControl() { return state.match.status === 'match'; }
-function clampToArena(car) {
-  car.x = clamp(car.x, -CONFIG.arena.halfWidth + 2, CONFIG.arena.halfWidth - 2);
-  car.z = clamp(car.z, -CONFIG.arena.halfDepth + 2, CONFIG.arena.halfDepth - 2);
-}
 function drive(car, input, dt) {
   if (car.eliminated) return;
   const vehicle = CARS.find(item => item.id === car.vehicle) || CARS[0];
@@ -552,18 +395,14 @@ function drive(car, input, dt) {
   // the yaw signs so A steers left and D steers right for the player.
   if (Math.abs(car.speed) > .25) car.angle += (input.left ? 1 : input.right ? -1 : 0) * 2.35 * dt * Math.sign(car.speed);
   car.x += Math.sin(car.angle) * car.speed * dt; car.z += Math.cos(car.angle) * car.speed * dt;
-  clampToArena(car);
+  car.x = Math.max(-CONFIG.arena.halfWidth + 2, Math.min(CONFIG.arena.halfWidth - 2, car.x));
+  car.z = Math.max(-CONFIG.arena.halfDepth + 2, Math.min(CONFIG.arena.halfDepth - 2, car.z));
 }
-// Each player only moves their own car out of an overlap (against the opponent as
-// drawn on their screen), so the two sides never fight over one car's position.
-function resolveOwnCollision(own, other, share = .5) {
-  if (!other || own.eliminated) return;
-  const dx = other.x - own.x, dz = other.z - own.z, distance = Math.hypot(dx, dz), minDistance = 4.1;
+function resolveCarCollision(a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z, distance = Math.hypot(dx, dz), minDistance = 4.1;
   if (!distance || distance >= minDistance) return;
-  const push = (minDistance - distance) * share;
-  own.x -= dx / distance * push; own.z -= dz / distance * push;
-  own.speed = (other.speed || 0) * .54;
-  clampToArena(own);
+  const push = (minDistance - distance) / 2; a.x -= dx / distance * push; a.z -= dz / distance * push; b.x += dx / distance * push; b.z += dz / distance * push;
+  [a.speed, b.speed] = [b.speed * .54, a.speed * .54];
 }
 function fireProjectile(owner, now) {
   const car = state.cars[owner]; if (car.eliminated || now < car.cooldownUntil) return;
@@ -575,7 +414,7 @@ function updateProjectiles(dt, now) {
   for (const projectile of state.projectiles) {
     projectile.x += Math.sin(projectile.angle) * CONFIG.projectileSpeed * dt; projectile.z += Math.cos(projectile.angle) * CONFIG.projectileSpeed * dt;
     const target = state.cars[opponentKey(projectile.owner)];
-    const hit = !target.eliminated && Math.hypot(projectile.x - target.x, projectile.z - target.z) < CONFIG.hitRadius;
+    const hit = !target.eliminated && Math.hypot(projectile.x - target.x, projectile.z - target.z) < 2.15;
     if (hit) {
       target.health = Math.max(0, target.health - CONFIG.damagePerHit);
       if (target.health === 0) { target.eliminated = true; target.speed = 0; finishMatch(projectile.owner, now); }
@@ -584,221 +423,101 @@ function updateProjectiles(dt, now) {
     const expired = now - projectile.createdAt > CONFIG.projectileLifetimeMs || Math.abs(projectile.x) > 39 || Math.abs(projectile.z) > 25;
     if (!expired) remaining.push(projectile);
   }
-  state.projectiles = state.match.status === 'finished' ? [] : remaining;
+  state.projectiles = remaining;
 }
 function finishMatch(winner, now) {
   if (state.match.status === 'finished') return;
   state.match.status = 'finished'; state.match.winner = winner; state.match.finishedAt = now; roomMeta = { ...roomMeta, status: 'finished' };
-  lastStateSent = 0; // push the result out immediately
   roomRequest('meta', 'PATCH', { status: 'finished', hostSeenAt: now }).catch(networkError);
 }
-
-// Host: the guest's pose packet arrives (from the event stream). The pose is
-// sanity-clamped, stored for hit detection, and buffered for smooth drawing.
-function acceptGuestPacket(packet) {
-  remoteInput = packet;
-  if (state.match.status !== 'match' || !packet.pose || packet.round !== state.match.round) return;
-  const car = state.cars.p2;
-  if (car.eliminated || ![packet.x, packet.z, packet.angle, packet.speed].every(Number.isFinite)) return;
-  const pose = clampPose(packet);
-  car.x = pose.x; car.z = pose.z; car.angle = pose.angle; car.speed = pose.speed;
-  remoteTrack.push(pose, packet.sentAt);
-}
-// Host: turn a *new* guest shot into a real projectile. Hits are still decided here.
-function spawnGuestShot(now) {
-  const input = remoteInput;
-  if (!input || !(input.shotSeq > lastP2ShotSeq)) return;
-  lastP2ShotSeq = input.shotSeq;
-  const car = state.cars.p2;
-  if (car.eliminated || input.round !== state.match.round) return;
-  if (now - p2LastShotAt < CONFIG.fireCooldownMs * .8) return; // small allowance for network jitter
-  if (![input.shotX, input.shotZ, input.shotAngle].every(Number.isFinite)) return;
-  p2LastShotAt = now;
-  state.projectiles.push({ id: `p2-${input.shotSeq}`, owner: 'p2', x: clamp(input.shotX, -39, 39), z: clamp(input.shotZ, -25, 25), angle: input.shotAngle, createdAt: now });
-}
 function simulateHost(dt, now) {
-  if (state.match.status === 'waiting') { drive(state.cars.p1, localInput(), dt); resolveOwnCollision(state.cars.p1, state.cars.p2, 1); return; }
+  if (state.match.status === 'waiting') { drive(state.cars.p1, localInput(), dt); resolveCarCollision(state.cars.p1, state.cars.p2); return; }
   if (state.match.status === 'countdown') {
     // countdownEndsAt is stored as a Unix timestamp (Date.now()), so compare
     // it with the same clock instead of performance.now() from the render loop.
     const wallClockNow = Date.now();
-    if (wallClockNow >= state.match.countdownEndsAt) { state.match.status = 'match'; roomMeta = { ...roomMeta, status: 'match' }; lastStateSent = 0; roomRequest('meta', 'PATCH', { status: 'match', hostSeenAt: wallClockNow }).catch(networkError); }
+    if (wallClockNow >= state.match.countdownEndsAt) { state.match.status = 'match'; roomMeta = { ...roomMeta, status: 'match' }; roomRequest('meta', 'PATCH', { status: 'match', hostSeenAt: wallClockNow }).catch(networkError); }
     return;
   }
   if (state.match.status !== 'match') return;
-  const p1Input = localInput();
-  drive(state.cars.p1, p1Input, dt); // P2 is not simulated here: its owner streams its pose
-  resolveOwnCollision(state.cars.p1, displayPose('p2'));
-  if (p1Input.fire) fireProjectile('p1', now);
-  spawnGuestShot(now); updateProjectiles(dt, now);
+  const p1Input = localInput(), p2Input = remoteInput || blankInput();
+  drive(state.cars.p1, p1Input, dt); drive(state.cars.p2, p2Input, dt); resolveCarCollision(state.cars.p1, state.cars.p2);
+  if (p1Input.fire) fireProjectile('p1', now); if (p2Input.fire) fireProjectile('p2', now); updateProjectiles(dt, now);
 }
-
-// Guest: drive and shoot locally, exactly like the host does for P1.
-function guestFire(wall) {
-  const car = state.cars.p2;
-  if (!fireHeld || car.eliminated || wall < guestCooldownUntil) return;
-  guestCooldownUntil = wall + CONFIG.fireCooldownMs; guestShotSeq += 1;
-  const sx = car.x + Math.sin(car.angle) * 3.2, sz = car.z + Math.cos(car.angle) * 3.2;
-  const shot = { id: `p2-${guestShotSeq}`, owner: 'p2', x: sx, z: sz, sx, sz, angle: car.angle, born: performance.now(), seen: false, dead: false };
-  guestShots.push(shot); lastGuestShot = shot;
-  sendGuestInput(); // tell the host now instead of waiting for the next tick
-}
-function updateGuestShots(dt) {
-  if (!guestShots.length) return;
-  const target = displayPose('p1'), now = performance.now();
-  guestShots = guestShots.filter(shot => {
-    if (shot.dead) return false;
-    shot.x += Math.sin(shot.angle) * CONFIG.projectileSpeed * dt; shot.z += Math.cos(shot.angle) * CONFIG.projectileSpeed * dt;
-    if (now - shot.born > CONFIG.projectileLifetimeMs || Math.abs(shot.x) > 39 || Math.abs(shot.z) > 25) return false;
-    // Cosmetic only: the shot disappears where the guest *sees* the rival. Damage is the host's call.
-    return !(target && Math.hypot(shot.x - target.x, shot.z - target.z) < CONFIG.hitRadius);
-  });
-}
-function simulateGuest(dt, wall) {
-  const own = state.cars.p2; if (!own) return;
-  if (state.match.status === 'match') {
-    drive(own, localInput(), dt);
-    resolveOwnCollision(own, displayPose('p1'));
-    guestFire(wall);
-  }
-  updateGuestShots(dt);
-}
-
-// ----- Network writes (coalesced: one request in flight, newest data wins) --
 async function sendState() {
-  if (!room) return;
-  if (stateWriteInFlight) { stateWriteQueued = true; return; }
+  if (stateWriteInFlight) return;
   stateWriteInFlight = true;
-  const startedAt = performance.now();
-  try { await roomRequest('state', 'PUT', packState()); noteLatency(performance.now() - startedAt); } catch { networkError(); }
+  try { await roomRequest('state', 'PUT', state); } catch { networkError(); }
   stateWriteInFlight = false;
-  if (stateWriteQueued) { stateWriteQueued = false; sendState(); }
 }
-function buildGuestPacket() {
-  const car = state.cars.p2, shot = lastGuestShot;
-  return {
-    pose: true, round: state.match.round || 0,
-    x: r2(car.x), z: r2(car.z), angle: r3(car.angle), speed: r2(car.speed),
-    shotSeq: guestShotSeq, shotX: shot ? r2(shot.sx) : 0, shotZ: shot ? r2(shot.sz) : 0, shotAngle: shot ? r3(shot.angle) : 0,
-    sentAt: Date.now(),
-  };
-}
-async function sendGuestInput() {
-  if (!room) return;
-  if (inputWriteInFlight) { inputWriteQueued = true; return; }
+async function sendGuestInput(input) {
+  if (inputWriteInFlight) return;
   inputWriteInFlight = true;
-  const startedAt = performance.now();
   try {
-    await roomRequest('inputs/p2', 'PUT', buildGuestPacket()); noteLatency(performance.now() - startedAt);
-    const stamp = Date.now(); // heartbeat no longer blocks the next pose packet
-    if (stamp - lastGuestHeartbeat > 1800) { lastGuestHeartbeat = stamp; roomRequest('players/p2', 'PATCH', { lastSeenAt: stamp }).catch(() => {}); }
+    await roomRequest('inputs/p2', 'PUT', input);
+    if (Date.now() - lastHeartbeatSent > 1800) { lastHeartbeatSent = Date.now(); await roomRequest('players/p2', 'PATCH', { lastSeenAt: lastHeartbeatSent }); }
   } catch { networkError(); }
   inputWriteInFlight = false;
-  if (inputWriteQueued) { inputWriteQueued = false; sendGuestInput(); }
 }
 
-// ----- Remote interpolation + scene synchronization -------------------------
-function refreshRemoteDisplay() {
-  remoteDisplay = role ? remoteTrack.sample(remoteTrack.clock(performance.now())) : null;
-}
-// What to draw for a car: your own car live, the opponent from the delayed buffer.
-function displayPose(key) {
-  if (role && key !== ownPlayerKey() && remoteDisplay) return remoteDisplay;
-  return state.cars[key];
-}
-function visibleProjectiles() {
-  if (role !== 'guest') return state.projectiles || [];
-  // Rival shots come from the newest snapshot, placed on the same delayed timeline as the rival's car.
-  const age = clamp(((remoteTrack.renderTime ?? performance.now() - remoteTrack.delay) - snapshotT) / 1000, -.3, CONFIG.maxExtrapolationMs / 1000);
-  const list = [];
-  for (const p of state.projectiles || []) {
-    if (p.owner === 'p2') continue; // the guest's own shots are drawn from the local list
-    list.push({ id: p.id, owner: p.owner, smooth: true, x: p.x + Math.sin(p.angle) * CONFIG.projectileSpeed * age, z: p.z + Math.cos(p.angle) * CONFIG.projectileSpeed * age });
-  }
-  return list.concat(guestShots);
-}
-const projectileGeometry = new THREE.SphereGeometry(.34, 12, 12);
-const projectileMaterials = {
-  p1: new THREE.MeshStandardMaterial({ color: '#b9f0ff', emissive: '#2482a6', emissiveIntensity: 1.2 }),
-  p2: new THREE.MeshStandardMaterial({ color: '#ffd1d1', emissive: '#bd3737', emissiveIntensity: 1.2 }),
-};
-function syncProjectileModels(dt) {
-  const visible = new Set(), blend = 1 - Math.exp(-dt * 22);
-  for (const projectile of visibleProjectiles()) {
+// ----- Scene & UI synchronization -----------------------------------------
+function syncProjectileModels() {
+  const visible = new Set();
+  for (const projectile of state.projectiles || []) {
     visible.add(projectile.id); let model = projectileModels.get(projectile.id);
-    if (!model) { model = new THREE.Mesh(projectileGeometry, projectileMaterials[projectile.owner]); model.castShadow = true; model.position.set(projectile.x, .78, projectile.z); scene.add(model); projectileModels.set(projectile.id, model); }
-    else if (projectile.smooth) { model.position.x += (projectile.x - model.position.x) * blend; model.position.z += (projectile.z - model.position.z) * blend; }
-    else model.position.set(projectile.x, .78, projectile.z);
+    if (!model) { model = new THREE.Mesh(new THREE.SphereGeometry(.34, 12, 12), new THREE.MeshStandardMaterial({ color: projectile.owner === 'p1' ? '#b9f0ff' : '#ffd1d1', emissive: projectile.owner === 'p1' ? '#2482a6' : '#bd3737', emissiveIntensity: 1.2 })); model.castShadow = true; scene.add(model); projectileModels.set(projectile.id, model); }
+    model.position.set(projectile.x, .78, projectile.z);
   }
   for (const [id, model] of projectileModels) if (!visible.has(id)) { scene.remove(model); projectileModels.delete(id); }
 }
-const desiredCamera = new THREE.Vector3();
-function followLocalCar(dt) {
+function followLocalCar() {
   const viewed = state.cars[role === 'guest' ? 'p2' : 'p1']; if (!viewed) return;
   const forwardX = Math.sin(viewed.angle), forwardZ = Math.cos(viewed.angle);
-  desiredCamera.set(viewed.x - forwardX * 10.5, 6.5, viewed.z - forwardZ * 10.5);
-  camera.position.lerp(desiredCamera, 1 - Math.exp(-dt * 6)); // same feel at 60 fps, but frame-rate independent
-  cameraTarget.set(viewed.x + forwardX * 7, 1.25, viewed.z + forwardZ * 7); camera.lookAt(cameraTarget);
+  const desired = new THREE.Vector3(viewed.x - forwardX * 10.5, 6.5, viewed.z - forwardZ * 10.5);
+  camera.position.lerp(desired, .1); cameraTarget.set(viewed.x + forwardX * 7, 1.25, viewed.z + forwardZ * 7); camera.lookAt(cameraTarget);
 }
 function healthColor(value) { return value > 55 ? '' : value > 25 ? '#ffd64c' : '#fa5959'; }
-
-// Only touch the DOM when a value actually changed (this used to rewrite it every frame).
-const hudText = new Map(), hudStyle = new Map();
-function setText(el, value) { value = String(value); if (hudText.get(el) !== value) { hudText.set(el, value); el.textContent = value; } }
-function setStyle(el, prop, value) {
-  let entry = hudStyle.get(el); if (!entry) hudStyle.set(el, entry = {});
-  if (entry[prop] !== value) { entry[prop] = value; el.style[prop] = value; }
-}
-function setConnection(text) { if (ui.connection.textContent !== text) ui.connection.textContent = text; }
 function updateHud() {
   const p1 = state.cars.p1, p2 = state.cars.p2; if (!p1 || !p2) return;
-  setText(ui.p1Name, roomMeta?.hostName || 'PLAYER 1'); setText(ui.p2Name, roomMeta?.guestName || 'WAITING…');
-  setStyle(ui.p1Health, 'width', `${p1.health}%`); setStyle(ui.p2Health, 'width', `${p2.health}%`);
-  setStyle(ui.p1Health, 'background', healthColor(p1.health)); setStyle(ui.p2Health, 'background', healthColor(p2.health));
-  setText(ui.p1HealthText, `${p1.health} HP`); setText(ui.p2HealthText, `${p2.health} HP`);
-  const localCar = state.cars[role === 'guest' ? 'p2' : 'p1']; setText(ui.speed, Math.round(Math.abs(localCar?.speed || 0) * 10));
+  const p1Name = roomMeta?.hostName || 'PLAYER 1', p2Name = roomMeta?.guestName || 'WAITING…';
+  ui.p1Name.textContent = p1Name; ui.p2Name.textContent = p2Name;
+  ui.p1Health.style.width = `${p1.health}%`; ui.p2Health.style.width = `${p2.health}%`;
+  ui.p1Health.style.background = healthColor(p1.health); ui.p2Health.style.background = healthColor(p2.health);
+  ui.p1HealthText.textContent = `${p1.health} HP`; ui.p2HealthText.textContent = `${p2.health} HP`;
+  const localCar = state.cars[role === 'guest' ? 'p2' : 'p1']; ui.speed.textContent = Math.round(Math.abs(localCar?.speed || 0) * 10);
   const labels = { waiting: 'WAITING FOR RIVAL', countdown: 'COUNTDOWN', match: 'LIVE MATCH', finished: 'MATCH COMPLETE' };
-  setText(ui.matchStatus, labels[state.match.status] || 'CONNECTING');
-  if (state.match.status === 'match' && performance.now() - lastNetworkError > 3000) {
-    setConnection(`LIVE — HOLD RMB TO FIRE${netMs ? ` · NET ${Math.round(netMs / 5) * 5} MS` : ''}`);
-  }
+  ui.matchStatus.textContent = labels[state.match.status] || 'CONNECTING';
+  if (state.match.status === 'match') ui.connection.textContent = 'LIVE — HOLD RMB TO FIRE';
   updateCountdown(); updateResult();
 }
 function updateCountdown() {
   if (state.match.status !== 'countdown') { ui.countdown.classList.add('hidden'); return; }
   const seconds = Math.ceil((state.match.countdownEndsAt - Date.now()) / 1000);
-  ui.countdown.classList.remove('hidden'); ui.countdown.classList.toggle('go', seconds <= 0); setText(ui.countdown, seconds > 0 ? seconds : 'GO!');
+  ui.countdown.classList.remove('hidden'); ui.countdown.classList.toggle('go', seconds <= 0); ui.countdown.textContent = seconds > 0 ? seconds : 'GO!';
 }
 function updateResult() {
   if (state.match.status !== 'finished') { hideResult(); return; }
   const local = ownPlayerKey(), winner = state.match.winner, won = local === winner;
-  ui.result.classList.remove('hidden'); setText(ui.resultTitle, won ? 'WINNER!' : 'DEFEATED'); setText(ui.resultMessage, won ? 'The arena is yours.' : `${winner === 'p1' ? roomMeta?.hostName || 'Player 1' : roomMeta?.guestName || 'Player 2'} takes this round.`);
+  ui.result.classList.remove('hidden'); ui.resultTitle.textContent = won ? 'WINNER!' : 'DEFEATED'; ui.resultMessage.textContent = won ? 'The arena is yours.' : `${winner === 'p1' ? roomMeta?.hostName || 'Player 1' : roomMeta?.guestName || 'Player 2'} takes this round.`;
 }
 function hideResult() { ui.result.classList.add('hidden'); }
 function fitRenderer() { const box = gameCanvas.getBoundingClientRect(); if (box.width && box.height) { camera.aspect = box.width / box.height; camera.updateProjectionMatrix(); renderer.setSize(box.width, box.height, false); } }
 function gameLoop(now) {
-  requestAnimationFrame(gameLoop); // scheduled first so one bad frame can never freeze the game
   const dt = Math.min(.04, (now - lastFrame) / 1000); lastFrame = now;
-  if (!role) return; // in the menu there is nothing to simulate or draw
-  refreshRemoteDisplay();
-  const wallClock = Date.now();
   if (role === 'host') {
     // Gameplay timestamps (countdown, cooldowns, projectile lifetime) use the
     // Unix wall clock. `now` is performance.now(), which has a different zero.
-    simulateHost(dt, wallClock);
-    if (room && now - lastStateSent >= CONFIG.stateSendMs) { lastStateSent = now; sendState(); }
-    if (room && wallClock - lastHeartbeatSent > 1800) { lastHeartbeatSent = wallClock; roomRequest('meta', 'PATCH', { hostSeenAt: wallClock }).catch(networkError); }
-  } else {
-    simulateGuest(dt, wallClock);
-    if (room && now - lastInputSent >= CONFIG.guestPoseSendMs) { lastInputSent = now; sendGuestInput(); }
+    simulateHost(dt, Date.now());
+    if (room && now - lastStateSent > CONFIG.stateSendMs) { lastStateSent = now; sendState(); }
+    if (room && now - lastHeartbeatSent > 1800) { lastHeartbeatSent = now; roomRequest('meta', 'PATCH', { hostSeenAt: lastHeartbeatSent }).catch(networkError); }
+  } else if (role === 'guest') {
+    // Predict only the guest's own car locally for immediate controls. The
+    // next host snapshot gently corrects any drift above.
+    if (state.match.status === 'match') drive(state.cars.p2, localInput(), dt);
+    if (room && now - lastInputSent > CONFIG.guestInputSendMs) { lastInputSent = now; sendGuestInput(localInput()); }
   }
-  for (const key of ['p1', 'p2']) {
-    const car = state.cars[key]; if (!car) continue;
-    ensureCarModel(key, car);
-    const pose = displayPose(key), model = carModels[key];
-    model.position.set(pose.x, 0, pose.z); model.rotation.y = pose.angle;
-  }
-  syncProjectileModels(dt); followLocalCar(dt); updateHud(); renderer.render(scene, camera);
+  for (const key of ['p1', 'p2']) { const car = state.cars[key]; if (car) { ensureCarModel(key, car); const model = carModels[key]; model.position.set(car.x, 0, car.z); model.rotation.y = car.angle; } }
+  syncProjectileModels(); followLocalCar(); updateHud(); renderer.render(scene, camera); requestAnimationFrame(gameLoop);
 }
 
 // ----- Events --------------------------------------------------------------
