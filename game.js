@@ -43,6 +43,7 @@ let databaseUrl = '';
 let roomMeta = null;
 let state = createRoundState('waiting');
 let remoteInput = blankInput();
+let guestPrediction = null;
 let roomTimer = null;
 let roomPollInFlight = false;
 let stateWriteInFlight = false;
@@ -246,7 +247,7 @@ async function joinRoom() {
   const name = validatePlayer(ui.joinStatus); if (!name || !databaseReady(ui.joinStatus)) return;
   room = cleanCode(ui.roomCode.value); ui.roomCode.value = room;
   if (room.length < 4) { setJoinStatus('Enter the host’s room code.'); return; }
-  role = 'guest'; setJoinStatus('Joining the room…');
+  role = 'guest'; guestPrediction = null; setJoinStatus('Joining the room…');
   try {
     const existing = await roomRequest();
     if (!existing?.meta || existing.meta.status !== 'waiting' || existing.players?.p2) throw new Error('Unavailable room');
@@ -282,7 +283,7 @@ async function guestPoll() {
     // The guest only needs the compact state snapshot at gameplay frequency.
     const nextState = await roomRequest('state');
     if (!nextState) { ui.connection.textContent = 'HOST ENDED THE ROOM'; roomPollInFlight = false; return; }
-    state = nextState;
+    applyGuestSnapshot(nextState);
     const currentTime = Date.now();
     if (currentTime - lastGuestMetaPoll > 600) { lastGuestMetaPoll = currentTime; roomMeta = { ...roomMeta, ...(await roomRequest('meta') || {}) }; }
     updateHud();
@@ -300,10 +301,34 @@ function startCountdown() {
   roomRequest('requests', 'PUT', {}).catch(networkError);
 }
 function networkError() { ui.connection.textContent = 'NETWORK ERROR — CHECK FIREBASE'; }
+function applyGuestSnapshot(nextState) {
+  const authoritativeCar = nextState.cars?.p2;
+  if (!authoritativeCar) { state = nextState; return; }
+  const isLiveMatch = nextState.match?.status === 'match';
+  const wasLiveMatch = state.match?.status === 'match';
+  if (!guestPrediction || !isLiveMatch || !wasLiveMatch) {
+    guestPrediction = { ...authoritativeCar };
+  } else {
+    // Reconcile gently instead of snapping the locally predicted car back to
+    // the last REST snapshot. Health/elimination remain fully authoritative.
+    const correction = .28;
+    guestPrediction.x += (authoritativeCar.x - guestPrediction.x) * correction;
+    guestPrediction.z += (authoritativeCar.z - guestPrediction.z) * correction;
+    guestPrediction.speed += (authoritativeCar.speed - guestPrediction.speed) * correction;
+    const angleError = Math.atan2(Math.sin(authoritativeCar.angle - guestPrediction.angle), Math.cos(authoritativeCar.angle - guestPrediction.angle));
+    guestPrediction.angle += angleError * correction;
+    guestPrediction.health = authoritativeCar.health;
+    guestPrediction.cooldownUntil = authoritativeCar.cooldownUntil;
+    guestPrediction.eliminated = authoritativeCar.eliminated;
+    guestPrediction.vehicle = authoritativeCar.vehicle;
+  }
+  nextState.cars.p2 = guestPrediction;
+  state = nextState;
+}
 function closeRoomAndReturn() {
   if (role === 'host' && room) roomRequest('meta', 'PATCH', { status: 'closed', hostSeenAt: Date.now() }).catch(() => {});
   if (role === 'guest' && room) roomRequest('players/p2', 'PATCH', { leftAt: Date.now() }).catch(() => {});
-  clearInterval(roomTimer); roomTimer = null; room = ''; role = null; roomMeta = null; remoteInput = blankInput(); state = createRoundState('waiting'); hideResult(); showMenu();
+  clearInterval(roomTimer); roomTimer = null; room = ''; role = null; roomMeta = null; remoteInput = blankInput(); guestPrediction = null; state = createRoundState('waiting'); hideResult(); showMenu();
 }
 
 // ----- Simulation ----------------------------------------------------------
@@ -433,7 +458,12 @@ function gameLoop(now) {
     simulateHost(dt, Date.now());
     if (room && now - lastStateSent > CONFIG.stateSendMs) { lastStateSent = now; sendState(); }
     if (room && now - lastHeartbeatSent > 1800) { lastHeartbeatSent = now; roomRequest('meta', 'PATCH', { hostSeenAt: lastHeartbeatSent }).catch(networkError); }
-  } else if (role === 'guest' && room && now - lastInputSent > CONFIG.guestInputSendMs) { lastInputSent = now; sendGuestInput(localInput()); }
+  } else if (role === 'guest') {
+    // Predict only the guest's own car locally for immediate controls. The
+    // next host snapshot gently corrects any drift above.
+    if (state.match.status === 'match') drive(state.cars.p2, localInput(), dt);
+    if (room && now - lastInputSent > CONFIG.guestInputSendMs) { lastInputSent = now; sendGuestInput(localInput()); }
+  }
   for (const key of ['p1', 'p2']) { const car = state.cars[key]; if (car) { ensureCarModel(key, car); const model = carModels[key]; model.position.set(car.x, 0, car.z); model.rotation.y = car.angle; } }
   syncProjectileModels(); followLocalCar(); updateHud(); renderer.render(scene, camera); requestAnimationFrame(gameLoop);
 }
