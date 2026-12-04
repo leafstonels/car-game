@@ -10,8 +10,10 @@ const CONFIG = Object.freeze({
   fireCooldownMs: 1000,
   projectileSpeed: 42,
   projectileLifetimeMs: 1700,
-  stateSendMs: 50,
-  guestInputSendMs: 45,
+  // Firebase REST is not a low-latency socket. Keep a modest cadence so
+  // state and input requests do not starve one another.
+  stateSendMs: 100,
+  guestInputSendMs: 100,
   countdownMs: 3600,
   arena: { halfWidth: 36, halfDepth: 21 },
 });
@@ -43,6 +45,10 @@ let state = createRoundState('waiting');
 let remoteInput = blankInput();
 let roomTimer = null;
 let roomPollInFlight = false;
+let stateWriteInFlight = false;
+let inputWriteInFlight = false;
+let lastPresencePoll = 0;
+let lastGuestMetaPoll = 0;
 let roomListCache = [];
 let lastFrame = performance.now();
 let lastStateSent = 0;
@@ -249,16 +255,23 @@ async function joinRoom() {
     state = existing.state || createRoundState('waiting'); roomMeta = { ...existing.meta, guestName: name }; showGame(); updateHud(); ui.connection.textContent = 'JOINED — WAITING FOR HOST'; startGuestPolling();
   } catch { setJoinStatus('That room is unavailable. Refresh the list or check the room code.'); role = null; }
 }
-function startHostPolling() { clearInterval(roomTimer); roomTimer = setInterval(hostPoll, 80); }
-function startGuestPolling() { clearInterval(roomTimer); roomTimer = setInterval(guestPoll, 65); }
+function startHostPolling() { clearInterval(roomTimer); lastPresencePoll = 0; roomTimer = setInterval(hostPoll, 110); }
+function startGuestPolling() { clearInterval(roomTimer); lastGuestMetaPoll = 0; roomTimer = setInterval(guestPoll, 110); }
 async function hostPoll() {
   if (roomPollInFlight || !room) return; roomPollInFlight = true;
   try {
-    const snapshot = await roomRequest(); if (!snapshot) { ui.connection.textContent = 'ROOM CLOSED'; return; }
-    roomMeta = { ...(snapshot.meta || roomMeta), guestVehicle: snapshot.players?.p2?.vehicle || roomMeta?.guestVehicle || '' }; remoteInput = snapshot.inputs?.p2 || blankInput();
-    if (roomMeta.guestName && state.match.status === 'waiting') startCountdown();
-    if (state.match.status === 'finished' && snapshot.requests?.replayP2) startCountdown();
-    const lastGuestSeen = snapshot.players?.p2?.lastSeenAt || 0;
+    // Read the fast-changing input endpoint instead of downloading the full
+    // room snapshot on every tick.
+    remoteInput = await roomRequest('inputs/p2') || blankInput();
+    const currentTime = Date.now();
+    if (currentTime - lastPresencePoll > 600) {
+      lastPresencePoll = currentTime;
+      const [meta, guest, requests] = await Promise.all([roomRequest('meta'), roomRequest('players/p2'), roomRequest('requests')]);
+      roomMeta = { ...roomMeta, ...(meta || {}), guestName: meta?.guestName || roomMeta?.guestName || '', guestVehicle: guest?.vehicle || roomMeta?.guestVehicle || '', guestSeenAt: guest?.lastSeenAt || roomMeta?.guestSeenAt || 0 };
+      if (roomMeta.guestName && state.match.status === 'waiting') startCountdown();
+      if (state.match.status === 'finished' && requests?.replayP2) startCountdown();
+    }
+    const lastGuestSeen = roomMeta?.guestSeenAt || 0;
     if (state.match.status === 'match' && lastGuestSeen && Date.now() - lastGuestSeen > 12000) ui.connection.textContent = 'OPPONENT CONNECTION LOST';
   } catch { ui.connection.textContent = 'NETWORK ERROR — CHECK FIREBASE'; }
   roomPollInFlight = false;
@@ -266,8 +279,13 @@ async function hostPoll() {
 async function guestPoll() {
   if (roomPollInFlight || !room) return; roomPollInFlight = true;
   try {
-    const snapshot = await roomRequest(); if (!snapshot?.state) { ui.connection.textContent = 'HOST ENDED THE ROOM'; return; }
-    roomMeta = { ...(snapshot.meta || roomMeta), guestVehicle: snapshot.players?.p2?.vehicle || roomMeta?.guestVehicle || '' }; state = snapshot.state; updateHud();
+    // The guest only needs the compact state snapshot at gameplay frequency.
+    const nextState = await roomRequest('state');
+    if (!nextState) { ui.connection.textContent = 'HOST ENDED THE ROOM'; roomPollInFlight = false; return; }
+    state = nextState;
+    const currentTime = Date.now();
+    if (currentTime - lastGuestMetaPoll > 600) { lastGuestMetaPoll = currentTime; roomMeta = { ...roomMeta, ...(await roomRequest('meta') || {}) }; }
+    updateHud();
     const hostSeen = roomMeta?.hostSeenAt || 0;
     if (state.match.status === 'match' && hostSeen && Date.now() - hostSeen > 12000) ui.connection.textContent = 'HOST CONNECTION LOST';
   } catch { ui.connection.textContent = 'NETWORK ERROR — CHECK FIREBASE'; }
@@ -296,7 +314,9 @@ function drive(car, input, dt) {
   const vehicle = CARS.find(item => item.id === car.vehicle) || CARS[0];
   const acceleration = input.up ? vehicle.acceleration : input.down ? -15 : 0;
   car.speed += acceleration * dt; car.speed *= Math.pow(.14, dt); car.speed = Math.max(-8, Math.min(vehicle.maxSpeed, car.speed));
-  if (Math.abs(car.speed) > .25) car.angle += (input.left ? -1 : input.right ? 1 : 0) * 2.35 * dt * Math.sign(car.speed);
+  // With this camera's forward axis, positive yaw appears screen-left. Invert
+  // the yaw signs so A steers left and D steers right for the player.
+  if (Math.abs(car.speed) > .25) car.angle += (input.left ? 1 : input.right ? -1 : 0) * 2.35 * dt * Math.sign(car.speed);
   car.x += Math.sin(car.angle) * car.speed * dt; car.z += Math.cos(car.angle) * car.speed * dt;
   car.x = Math.max(-CONFIG.arena.halfWidth + 2, Math.min(CONFIG.arena.halfWidth - 2, car.x));
   car.z = Math.max(-CONFIG.arena.halfDepth + 2, Math.min(CONFIG.arena.halfDepth - 2, car.z));
@@ -347,12 +367,20 @@ function simulateHost(dt, now) {
   drive(state.cars.p1, p1Input, dt); drive(state.cars.p2, p2Input, dt); resolveCarCollision(state.cars.p1, state.cars.p2);
   if (p1Input.fire) fireProjectile('p1', now); if (p2Input.fire) fireProjectile('p2', now); updateProjectiles(dt, now);
 }
-async function sendState() { try { await roomRequest('state', 'PUT', state); } catch { networkError(); } }
+async function sendState() {
+  if (stateWriteInFlight) return;
+  stateWriteInFlight = true;
+  try { await roomRequest('state', 'PUT', state); } catch { networkError(); }
+  stateWriteInFlight = false;
+}
 async function sendGuestInput(input) {
+  if (inputWriteInFlight) return;
+  inputWriteInFlight = true;
   try {
     await roomRequest('inputs/p2', 'PUT', input);
     if (Date.now() - lastHeartbeatSent > 1800) { lastHeartbeatSent = Date.now(); await roomRequest('players/p2', 'PATCH', { lastSeenAt: lastHeartbeatSent }); }
   } catch { networkError(); }
+  inputWriteInFlight = false;
 }
 
 // ----- Scene & UI synchronization -----------------------------------------
