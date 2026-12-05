@@ -873,7 +873,7 @@ window.addEventListener('blur', () => { for (const key of Object.keys(keys)) key
 window.addEventListener('contextmenu', event => { if (!ui.game.classList.contains('hidden')) event.preventDefault(); });
 window.addEventListener('resize', fitRenderer); document.addEventListener('fullscreenchange', fitRenderer);
 
-const DEFAULT_DATABASE_URL = 'https://game-test-db8dd-default-rtdb.firebaseio.com';
+const DEFAULT_DATABASE_URL = 'https://database-speed-test-397bf-default-rtdb.asia-southeast1.firebasedatabase.app/';
 const savedDatabaseUrl = storageGet(URL_KEY);
 ui.firebase.value = savedDatabaseUrl && !savedDatabaseUrl.includes('your-project-default') ? savedDatabaseUrl : DEFAULT_DATABASE_URL;
 // Remember the driver name: restore it on load, save it as soon as it is typed.
