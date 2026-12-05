@@ -353,9 +353,10 @@ function validatePlayer(target) {
   saveDriverName(name);
   return name;
 }
-function showMenu() { ui.join.classList.add('hidden'); ui.game.classList.add('hidden'); ui.menu.classList.remove('hidden'); }
+function releaseControls() { for (const key of Object.keys(keys)) keys[key] = false; fireHeld = false; }
+function showMenu() { releaseControls(); ui.join.classList.add('hidden'); ui.game.classList.add('hidden'); ui.menu.classList.remove('hidden'); }
 function showJoin() { ui.menu.classList.add('hidden'); ui.join.classList.remove('hidden'); }
-function showGame() { ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.game.classList.remove('hidden'); ui.roomDisplay.textContent = room; fitRenderer(); }
+function showGame() { releaseControls(); ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.game.classList.remove('hidden'); ui.roomDisplay.textContent = room; fitRenderer(); }
 function updateRoomList() {
   const query = cleanName(ui.hostSearch.value).toLowerCase();
   const filtered = roomListCache.filter(item => item.meta.hostName.toLowerCase().includes(query));
@@ -865,10 +866,22 @@ $('#join-code').addEventListener('click', joinRoom);
 $('#fullscreen-button').addEventListener('click', async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await ui.game.requestFullscreen(); } catch {} });
 $('#play-again').addEventListener('click', () => { if (role === 'host') startCountdown(); else if (room) roomRequest('requests', 'PATCH', { replayP2: true }).catch(networkError); });
 $('#return-menu').addEventListener('click', closeRoomAndReturn);
-window.addEventListener('keydown', event => { if (['w','a','s','d','W','A','S','D'].includes(event.key)) { event.preventDefault(); keys[event.key.toLowerCase()] = true; } });
-window.addEventListener('keyup', event => { if (['w','a','s','d','W','A','S','D'].includes(event.key)) keys[event.key.toLowerCase()] = false; });
-window.addEventListener('mousedown', event => { if (event.button === 2) { event.preventDefault(); fireHeld = true; } });
-window.addEventListener('mouseup', event => { if (event.button === 2) { event.preventDefault(); fireHeld = false; } });
+// Driving controls only work on the game screen and never while typing in a text field
+// (they used to swallow W/A/S/D everywhere, so those letters couldn't be typed into the name box).
+const DRIVE_KEYS = ['w', 'a', 's', 'd'];
+const gameScreenActive = () => !ui.game.classList.contains('hidden');
+function isTyping(event) {
+  const target = event.target;
+  return !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+}
+window.addEventListener('keydown', event => {
+  const key = String(event.key || '').toLowerCase();
+  if (!DRIVE_KEYS.includes(key) || isTyping(event) || !gameScreenActive()) return;
+  event.preventDefault(); keys[key] = true;
+});
+window.addEventListener('keyup', event => { const key = String(event.key || '').toLowerCase(); if (DRIVE_KEYS.includes(key)) keys[key] = false; }); // always release, so a key can never stay stuck
+window.addEventListener('mousedown', event => { if (event.button === 2 && gameScreenActive()) { event.preventDefault(); fireHeld = true; } });
+window.addEventListener('mouseup', event => { if (event.button === 2) { if (gameScreenActive()) event.preventDefault(); fireHeld = false; } });
 window.addEventListener('blur', () => { for (const key of Object.keys(keys)) keys[key] = false; fireHeld = false; });
 window.addEventListener('contextmenu', event => { if (!ui.game.classList.contains('hidden')) event.preventDefault(); });
 window.addEventListener('resize', fitRenderer); document.addEventListener('fullscreenchange', fitRenderer);
