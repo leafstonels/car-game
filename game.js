@@ -46,7 +46,7 @@ const ui = {
   roomDisplay: $('#room-display'), matchStatus: $('#match-status'), connection: $('#connection-status'),
   p1Name: $('#p1-name'), p2Name: $('#p2-name'), p1Health: $('#p1-health'), p2Health: $('#p2-health'),
   p1HealthText: $('#p1-health-text'), p2HealthText: $('#p2-health-text'), speed: $('#speed'),
-  countdown: $('#countdown'), result: $('#result-panel'), resultTitle: $('#result-title'), resultMessage: $('#result-message'),
+  countdown: $('#countdown'), cooldown: $('#cooldown'), cooldownLabel: $('#cooldown-label'), result: $('#result-panel'), resultTitle: $('#result-title'), resultMessage: $('#result-message'),
 };
 
 // ----- Netcode helpers -----------------------------------------------------
@@ -189,6 +189,10 @@ let lastP2ShotSeq = 0;        // host: last guest shot already processed
 let p2LastShotAt = 0;         // host: when that shot arrived (host clock)
 let netMs = 0;                // smoothed Firebase write latency shown in the HUD
 let lastNetworkError = -1e9;
+let hostClockOffset = 0;      // guest: host Unix clock minus guest Unix clock (devices are rarely in sync)
+let hostClockKnown = false;
+let lastShownStatus = '';     // for the one-shot "GO!" flash
+let goUntil = 0;
 
 // The guest's packet: its own car pose (it owns its movement) plus the latest shot it fired.
 function blankInput() { return { pose: false, round: 0, x: 0, z: 0, angle: 0, speed: 0, shotSeq: 0, shotX: 0, shotZ: 0, shotAngle: 0, sentAt: 0 }; }
@@ -210,6 +214,12 @@ function createRoundState(status = 'waiting') {
 }
 function selectedCar() { return CARS[selectedCarIndex]; }
 function vehicleById(id) { return CARS.find(car => car.id === id) || CARS[0]; }
+// localStorage can throw (blocked cookies, some private modes). The game must still run then, it just forgets.
+function storageGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
+function storageSet(key, value) { try { localStorage.setItem(key, value); } catch { /* ignore */ } }
+const NAME_KEY = 'road-rumble-driver-name';
+const URL_KEY = 'road-rumble-database-url';
+function saveDriverName(name) { if (name.length >= 2) storageSet(NAME_KEY, name); }
 function cleanName(value) { return value.replace(/[^a-zA-Z0-9 _-]/g, '').trim().slice(0, 16); }
 function cleanCode(value) { return value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); }
 function normalizeUrl(value) { return value.trim().replace(/\/$/, ''); }
@@ -228,7 +238,7 @@ function databaseReady(target = ui.menuStatus) {
     target.textContent = 'Enter a valid Firebase Realtime Database URL in Network Settings.';
     return false;
   }
-  localStorage.setItem('road-rumble-database-url', databaseUrl);
+  storageSet(URL_KEY, databaseUrl);
   return true;
 }
 function roomUrl(part = '') {
@@ -340,6 +350,7 @@ function updateCarPicker() {
 function validatePlayer(target) {
   const name = cleanName(ui.username.value); ui.username.value = name;
   if (name.length < 2) { target.textContent = 'Enter a driver name with at least two characters.'; return null; }
+  saveDriverName(name);
   return name;
 }
 function showMenu() { ui.join.classList.add('hidden'); ui.game.classList.add('hidden'); ui.menu.classList.remove('hidden'); }
@@ -383,7 +394,7 @@ async function joinRoom() {
   const name = validatePlayer(ui.joinStatus); if (!name || !databaseReady(ui.joinStatus)) return;
   room = cleanCode(ui.roomCode.value); ui.roomCode.value = room;
   if (room.length < 4) { setJoinStatus('Enter the host’s room code.'); return; }
-  role = 'guest'; guestPrediction = null; setJoinStatus('Joining the room…');
+  role = 'guest'; guestPrediction = null; hostClockOffset = 0; hostClockKnown = false; setJoinStatus('Joining the room…');
   guestShots = []; guestShotSeq = 0; guestCooldownUntil = 0; lastGuestShot = null; remoteTrack.reset();
   try {
     const existing = await roomRequest();
@@ -483,6 +494,8 @@ function startCountdown() {
   roomRequest('requests', 'PUT', {}).catch(networkError);
 }
 function networkError() { lastNetworkError = performance.now(); ui.connection.textContent = 'NETWORK ERROR — CHECK FIREBASE'; }
+// Time on the host's clock. The countdown deadline is a host timestamp, so the guest must compare it with this.
+function syncedNow() { return Date.now() + (role === 'guest' ? hostClockOffset : 0); }
 function noteLatency(ms) { netMs = netMs ? netMs * .8 + ms * .2 : ms; }
 
 // ----- Snapshots: packing (host) and applying (guest) ------------------------
@@ -508,6 +521,10 @@ function normalizeState(raw) {
 function applyGuestSnapshot(raw) {
   if (!raw?.match || !raw?.cars) return;
   const next = normalizeState(raw);
+  if (Number.isFinite(next.sentAt)) { // best estimate of the clock difference = the snapshot that travelled fastest
+    const difference = next.sentAt - Date.now();
+    hostClockOffset = hostClockKnown ? Math.max(hostClockOffset - .5, difference) : difference; hostClockKnown = true;
+  }
   const status = next.match.status, authoritative = next.cars.p2;
   const roundChanged = next.match.round !== state.match.round;
   if (!guestPrediction || roundChanged || status === 'waiting' || status === 'countdown') {
@@ -532,7 +549,7 @@ function closeRoomAndReturn() {
   if (role === 'host' && room) roomRequest('meta', 'PATCH', { status: 'closed', hostSeenAt: Date.now() }).catch(() => {});
   if (role === 'guest' && room) roomRequest('players/p2', 'PATCH', { leftAt: Date.now() }).catch(() => {});
   closeRealtimeStreams(); clearInterval(roomTimer); roomTimer = null; room = ''; role = null; roomMeta = null; remoteInput = blankInput(); guestPrediction = null;
-  guestShots = []; guestShotSeq = 0; guestCooldownUntil = 0; lastGuestShot = null; remoteTrack.reset(); remoteDisplay = null; stateWriteQueued = false; inputWriteQueued = false;
+  guestShots = []; guestShotSeq = 0; guestCooldownUntil = 0; lastGuestShot = null; remoteTrack.reset(); remoteDisplay = null; hostClockOffset = 0; hostClockKnown = false; stateWriteQueued = false; inputWriteQueued = false;
   state = createRoundState('waiting'); hideResult(); showMenu();
 }
 
@@ -749,6 +766,30 @@ function setStyle(el, prop, value) {
   let entry = hudStyle.get(el); if (!entry) hudStyle.set(el, entry = {});
   if (entry[prop] !== value) { entry[prop] = value; el.style[prop] = value; }
 }
+const hudClass = new Map();
+function setClass(el, name, on) {
+  let entry = hudClass.get(el); if (!entry) hudClass.set(el, entry = {});
+  if (entry[name] !== on) { entry[name] = on; el.classList.toggle(name, on); }
+}
+function setVar(el, name, value) {
+  let entry = hudStyle.get(el); if (!entry) hudStyle.set(el, entry = {});
+  if (entry[name] !== value) { entry[name] = value; el.style.setProperty(name, value); }
+}
+// Milliseconds until the local player can fire again. Both values are in the local player's own clock, so skew can't affect it.
+function cooldownRemaining() {
+  const until = role === 'guest' ? guestCooldownUntil : (state.cars.p1?.cooldownUntil || 0);
+  return Math.max(0, until - Date.now());
+}
+function updateCooldown() {
+  if (!ui.cooldown) return; // older index.html without the ring
+  const status = state.match.status, visible = status === 'countdown' || status === 'match';
+  setClass(ui.cooldown, 'hidden', !visible);
+  if (!visible) return;
+  const remaining = cooldownRemaining();
+  setVar(ui.cooldown, '--p', String(Math.round(clamp(1 - remaining / CONFIG.fireCooldownMs, 0, 1) * 100)));
+  setClass(ui.cooldown, 'ready', remaining <= 0);
+  setText(ui.cooldownLabel, remaining > 0 ? (remaining / 1000).toFixed(1) : 'READY');
+}
 function setConnection(text) { if (ui.connection.textContent !== text) ui.connection.textContent = text; }
 function updateHud() {
   const p1 = state.cars.p1, p2 = state.cars.p2; if (!p1 || !p2) return;
@@ -762,12 +803,20 @@ function updateHud() {
   if (state.match.status === 'match' && performance.now() - lastNetworkError > 3000) {
     setConnection(`LIVE — HOLD RMB TO FIRE${netMs ? ` · NET ${Math.round(netMs / 5) * 5} MS` : ''}`);
   }
-  updateCountdown(); updateResult();
+  updateCountdown(); updateCooldown(); updateResult();
 }
+// Numbers count down on the host's clock; "GO!" flashes the moment play actually begins on THIS screen.
+// (It used to be driven by the clock alone, so the host skipped it and a guest with a fast clock saw it early.)
 function updateCountdown() {
-  if (state.match.status !== 'countdown') { ui.countdown.classList.add('hidden'); return; }
-  const seconds = Math.ceil((state.match.countdownEndsAt - Date.now()) / 1000);
-  ui.countdown.classList.remove('hidden'); ui.countdown.classList.toggle('go', seconds <= 0); setText(ui.countdown, seconds > 0 ? seconds : 'GO!');
+  const status = state.match.status, now = performance.now();
+  if (status === 'match' && lastShownStatus === 'countdown') goUntil = now + 900;
+  lastShownStatus = status;
+  if (status === 'countdown') {
+    const seconds = Math.max(1, Math.ceil((state.match.countdownEndsAt - syncedNow()) / 1000));
+    ui.countdown.classList.remove('hidden'); ui.countdown.classList.remove('go'); setText(ui.countdown, seconds);
+  } else if (status === 'match' && now < goUntil) {
+    ui.countdown.classList.remove('hidden'); ui.countdown.classList.add('go'); setText(ui.countdown, 'GO!');
+  } else ui.countdown.classList.add('hidden');
 }
 function updateResult() {
   if (state.match.status !== 'finished') { hideResult(); return; }
@@ -825,6 +874,11 @@ window.addEventListener('contextmenu', event => { if (!ui.game.classList.contain
 window.addEventListener('resize', fitRenderer); document.addEventListener('fullscreenchange', fitRenderer);
 
 const DEFAULT_DATABASE_URL = 'https://game-test-db8dd-default-rtdb.firebaseio.com';
-const savedDatabaseUrl = localStorage.getItem('road-rumble-database-url');
+const savedDatabaseUrl = storageGet(URL_KEY);
 ui.firebase.value = savedDatabaseUrl && !savedDatabaseUrl.includes('your-project-default') ? savedDatabaseUrl : DEFAULT_DATABASE_URL;
+// Remember the driver name: restore it on load, save it as soon as it is typed.
+const savedName = cleanName(storageGet(NAME_KEY) || '');
+if (savedName) ui.username.value = savedName;
+ui.username.addEventListener('input', () => saveDriverName(cleanName(ui.username.value)));
+ui.username.addEventListener('change', () => { const name = cleanName(ui.username.value); ui.username.value = name; saveDriverName(name); });
 updateCarPicker(); requestAnimationFrame(gameLoop);
