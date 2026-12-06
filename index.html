@@ -20,6 +20,8 @@
           <div class="identity-row">
             <label for="username">DRIVER NAME</label>
             <input id="username" maxlength="16" placeholder="Enter a username" autocomplete="nickname" />
+            <p id="name-hint" class="name-hint" aria-live="polite"></p>
+            <p id="my-stats" class="my-stats"></p>
           </div>
 
           <div class="car-picker">
@@ -37,7 +39,7 @@
           <details class="network-settings">
             <summary>NETWORK SETTINGS <span>Firebase setup required</span></summary>
             <label for="firebase-url">Firebase Realtime Database URL</label>
-            <input id="firebase-url" value="https://database-speed-test-397bf-default-rtdb.asia-southeast1.firebasedatabase.app/" placeholder="https://your-project-default-rtdb.firebaseio.com" autocomplete="url" />
+            <input id="firebase-url" value="https://database-speed-test-397bf-default-rtdb.asia-southeast1.firebasedatabase.app" placeholder="https://your-project-default-rtdb.firebasedatabase.app" autocomplete="url" />
             <small>Both players use the same database URL. It relays the match over the internet.</small>
           </details>
 
@@ -45,6 +47,7 @@
             <button id="host-button" class="action-button host" type="button"><strong>HOST</strong><small>CREATE A ROOM</small></button>
             <button id="open-join" class="action-button join" type="button"><strong>JOIN</strong><small>FIND A RIVAL</small></button>
           </div>
+          <button id="open-leaderboard" class="leaderboard-link" type="button">🏆 LEADERBOARD</button>
           <p id="menu-status" class="status">Select a car, enter your driver name, and choose HOST or JOIN.</p>
         </section>
 
@@ -72,6 +75,18 @@
         <p id="join-status" class="status"></p>
       </section>
 
+      <section id="leaderboard-screen" class="panel join-screen hidden">
+        <button id="back-from-leaderboard" class="back-button" type="button">← BACK</button>
+        <p class="eyebrow">HALL OF FAME</p>
+        <h2>LEADERBOARD</h2>
+        <div class="room-browser-heading">
+          <label>TOP 10 DRIVERS BY WINS</label>
+          <button id="refresh-leaderboard" type="button">REFRESH</button>
+        </div>
+        <div id="leaderboard-list" class="leaderboard-list"><p class="empty-rooms">Loading…</p></div>
+        <p id="leaderboard-status" class="status"></p>
+      </section>
+
       <section id="game-panel" class="game-panel hidden">
         <header class="hud-top">
           <div class="player-card p1-card">
@@ -93,6 +108,7 @@
             <p id="result-kicker">MATCH COMPLETE</p>
             <h2 id="result-title">WINNER</h2>
             <p id="result-message"></p>
+            <p id="result-stats" class="result-stats"></p>
             <div><button id="play-again" type="button">PLAY AGAIN</button><button id="return-menu" type="button">RETURN TO MENU</button></div>
           </div>
         </div>
