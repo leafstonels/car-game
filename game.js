@@ -1,25 +1,77 @@
 /*
- * Road Rumble — a static, Firebase-relayed 1v1 prototype.
+ * ROAD RUMBLE - game logic
+ * ============================================================================
+ * A 1v1 vehicle-combat game. It runs in the browser (three.js) and is played
+ * over the internet through a Firebase Realtime Database.
  *
- * Netcode model (v2)
- *  - Each player owns the movement of their own car, so controls never wait on
- *    the network. The car's pose is streamed to the other side.
- *  - Remote cars and projectiles are drawn slightly in the past from a small
- *    snapshot buffer and interpolated, so 15-20 Hz updates still look smooth.
- *  - The room host stays the referee for hits, health, round flow and winner.
- *    Guest shots are spawned locally for instant feedback; the host confirms them.
+ * FILES
+ *   index.html .... the page          styles.css .... how it looks
+ *   vehicles.js ... every vehicle's stats and abilities (edit this to rebalance the game)
+ *   game.js ....... this file: everything else
  *
- * The host is still trusted, so a production anti-cheat build needs a real
- * server (for example Node + Colyseus) to run the simulation instead.
+ * WHERE TO CHANGE WHAT
+ *   Vehicle health, damage, speed, fire rate, boost, jump ... vehicles.js
+ *   Firebase API key, default database, arena size, update rates ... section 01
+ *   What a vehicle looks like (3D shapes) ... section 09
+ *   How driving, boost, jump, shooting and damage work ... section 13
+ *   Health bars, cooldown rings, countdown, result screen ... section 16
+ *   Keyboard and mouse controls ... section 18
+ *
+ * HOW THE MULTIPLAYER WORKS
+ *   - Each player drives their OWN car locally, so controls never wait on the network,
+ *     and sends its position (and a shot, when it fires) to the other side.
+ *   - The other player's car and shells are drawn slightly in the past from a small
+ *     buffer and smoothed (section 04), so 15-20 updates per second still look fluid.
+ *   - The room HOST is the referee: it decides hits, damage, health and the winner,
+ *     using the guest's vehicle stats from vehicles.js, never numbers sent by the guest.
+ *   - The host is still trusted. A cheat-proof game would need a real server.
+ *
+ * SECTIONS
+ *   01  SETTINGS
+ *   02  PAGE ELEMENTS
+ *   03  SMALL HELPERS
+ *   04  NETCODE HELPERS
+ *   05  GAME STATE
+ *   06  FIREBASE REST RELAY
+ *   07  ACCOUNTS, UNIQUE DRIVER NAMES AND THE LEADERBOARD
+ *   08  3D ARENA
+ *   09  3D VEHICLE MODELS
+ *   10  MENU SCREENS
+ *   11  ROOM LIFECYCLE
+ *   12  SNAPSHOTS
+ *   13  SIMULATION
+ *   14  NETWORK WRITES
+ *   15  DRAWING THE WORLD
+ *   16  HUD
+ *   17  MAIN LOOP
+ *   18  INPUT, EVENTS AND STARTUP
  */
 
+// ============================================================================
+// 01 · SETTINGS
+// The numbers and keys you are most likely to edit.
+// ============================================================================
+// Firebase Web API key: needed for unique driver names and the leaderboard (public by design - it only
+// identifies your project; the database rules are what protect the data).
+// Find it in Firebase console -> Project settings -> General -> "Web API key". Leave '' to play without them.
+const FIREBASE_API_KEY = '';
+
+// The database new players connect to by default (they can still change it under Network Settings in the menu).
+const DEFAULT_DATABASE_URL = 'https://database-speed-test-397bf-default-rtdb.asia-southeast1.firebasedatabase.app';
+const OLD_DEFAULT_URLS = ['https://game-test-db8dd-default-rtdb.firebaseio.com']; // browsers that saved these switch to the new default
+
+// What the game saves in each player's browser (localStorage). Change a name only if you want everyone to start fresh.
+const NAME_KEY = 'road-rumble-driver-name', URL_KEY = 'road-rumble-database-url', VEHICLE_KEY = 'road-rumble-vehicle';
+const AUTH_KEY = 'road-rumble-auth', CLAIM_KEY = 'road-rumble-claimed-name';
+
+// Gameplay and network numbers. (Per-vehicle numbers - health, damage, speed, abilities - are in vehicles.js.)
 const CONFIG = Object.freeze({
-  maxHealth: 100,
-  damagePerHit: 25,
-  fireCooldownMs: 1000,
+  // --- combat (health, damage and fire rate belong to each vehicle: see vehicles.js) ---
   projectileSpeed: 42,
   projectileLifetimeMs: 1700,
-  hitRadius: 2.4, // was 2.15; a little forgiveness for network delay
+  airborneSafeHeight: 1, // a vehicle higher than this counts as "in the air" (no car collisions, and shells can pass under)
+  // --- physics ---
+  drag: .14, // share of speed left after one second of coasting (lower = stops faster)
   // Firebase REST is still one HTTPS request per update, so these are the
   // *attempted* rates. Writes are coalesced: if a request is still in flight,
   // the newest data goes out the moment it finishes (never a stale queue).
@@ -33,40 +85,61 @@ const CONFIG = Object.freeze({
   arena: { halfWidth: 36, halfDepth: 21 },
 });
 
-// Firebase Web API key: needed for unique driver names and the leaderboard (public by design - it only
-// identifies your project; the database rules are what protect the data).
-// Find it in Firebase console -> Project settings -> General -> "Web API key". Leave '' to play without them.
-const FIREBASE_API_KEY = 'AIzaSyCDKjVC0V8l3yd3Lpgl97OCSzjeCv9WfFE';
-
-const CARS = Object.freeze([
-  { id: 'roadster', name: 'RUMBLE ROADSTER', description: 'Balanced speed, handling, and armor.', color: '#38a6d8', accent: '#c9efff', maxSpeed: 25, acceleration: 20 },
-]);
-
+// ============================================================================
+// 02 · PAGE ELEMENTS
+// Every element of index.html the game needs, looked up once.
+// ============================================================================
 const $ = selector => document.querySelector(selector);
 const ui = {
   menu: $('#main-menu'), join: $('#join-screen'), game: $('#game-panel'),
   username: $('#username'), firebase: $('#firebase-url'), menuStatus: $('#menu-status'), joinStatus: $('#join-status'),
   roomCode: $('#room-code'), roomList: $('#room-list'), hostSearch: $('#host-search'),
-  carName: $('#car-name'), carDescription: $('#car-description'), selectCar: $('#select-car'),
+  carName: $('#car-name'), carDescription: $('#car-description'), selectCar: $('#select-car'), carStats: $('#car-stats'), carAbilities: $('#car-abilities'),
   roomDisplay: $('#room-display'), matchStatus: $('#match-status'), connection: $('#connection-status'),
   p1Name: $('#p1-name'), p2Name: $('#p2-name'), p1Health: $('#p1-health'), p2Health: $('#p2-health'),
   p1HealthText: $('#p1-health-text'), p2HealthText: $('#p2-health-text'), speed: $('#speed'),
-  countdown: $('#countdown'), cooldown: $('#cooldown'), cooldownLabel: $('#cooldown-label'), result: $('#result-panel'),
+  countdown: $('#countdown'), cooldown: $('#cooldown'), cooldownLabel: $('#cooldown-label'),
+  boostRing: $('#boost-ring'), boostLabel: $('#boost-label'), jumpRing: $('#jump-ring'), jumpLabel: $('#jump-label'), hintBoost: $('#hint-boost'), hintJump: $('#hint-jump'),
+  result: $('#result-panel'),
   leaderboardScreen: $('#leaderboard-screen'), leaderboardList: $('#leaderboard-list'), leaderboardStatus: $('#leaderboard-status'),
   nameHint: $('#name-hint'), myStats: $('#my-stats'), resultStats: $('#result-stats'), resultTitle: $('#result-title'), resultMessage: $('#result-message'),
 };
 
-// ----- Netcode helpers -----------------------------------------------------
+// ============================================================================
+// 03 · SMALL HELPERS
+// Saving to the browser, cleaning names and codes, ids.
+// ============================================================================
+// localStorage can throw (blocked cookies, some private modes). The game must still run then, it just forgets.
+function storageGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
+function storageSet(key, value) { try { localStorage.setItem(key, value); } catch { /* ignore */ } }
+function saveDriverName(name) { if (name.length >= 2) storageSet(NAME_KEY, name); }
+// Letters, numbers, _ and - only (spaces become _). Names are unique case-insensitively, so "Joe" and "joe" are the same driver.
+function cleanName(value) { return String(value || '').trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_-]/g, '').replace(/^[_-]+/, '').slice(0, 16); }
+function cleanCode(value) { return value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); }
+function normalizeUrl(value) { return value.trim().replace(/\/$/, ''); }
+function randomId(prefix = 'id') { return `${prefix}-${Math.random().toString(36).slice(2, 10)}`; }
+function randomRoom() { return Math.random().toString(36).slice(2, 8).toUpperCase(); }
+function ownPlayerKey() { return role === 'host' ? 'p1' : 'p2'; }
+function opponentKey(key) { return key === 'p1' ? 'p2' : 'p1'; }
+function currentName() { return cleanName(ui.username.value); }
+function setMenuStatus(text) { ui.menuStatus.textContent = text; }
+function setJoinStatus(text) { ui.joinStatus.textContent = text; }
+
+// ============================================================================
+// 04 · NETCODE HELPERS
+// Reads Firebase's event stream, and smooths the other player's movement (RemoteTrack).
+// ============================================================================
 // netcode-helpers:start
 const r2 = value => Math.round(value * 100) / 100;
 const r3 = value => Math.round(value * 1000) / 1000;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const wrapAngle = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
-function poseOf(car) { return { x: car.x, z: car.z, angle: car.angle, speed: car.speed }; }
+function poseOf(car) { return { x: car.x, y: car.y || 0, z: car.z, angle: car.angle, speed: car.speed }; }
 function clampPose(pose) {
   return {
     x: clamp(pose.x, -CONFIG.arena.halfWidth + 2, CONFIG.arena.halfWidth - 2),
     z: clamp(pose.z, -CONFIG.arena.halfDepth + 2, CONFIG.arena.halfDepth - 2),
+    y: clamp(Number(pose.y) || 0, 0, 8),
     angle: pose.angle,
     speed: clamp(pose.speed, -10, 30),
   };
@@ -136,7 +209,7 @@ class RemoteTrack {
       this.interval += (Math.min(sentAt - this.lastSentAt, 600) - this.interval) * .1;
     }
     this.lastSentAt = sentAt;
-    this.samples.push({ t, x: pose.x, z: pose.z, angle: pose.angle, speed: pose.speed });
+    this.samples.push({ t, x: pose.x, y: pose.y || 0, z: pose.z, angle: pose.angle, speed: pose.speed });
     while (this.samples.length > 2 && (this.samples.length > 64 || this.samples[1].t < received - 1500)) this.samples.shift();
     return t;
   }
@@ -147,18 +220,24 @@ class RemoteTrack {
     if (time <= first.t) return first;
     if (time >= last.t) { // ran out of data: coast briefly along the last heading
       const ahead = Math.min(time - last.t, CONFIG.maxExtrapolationMs) / 1000;
-      return clampPose({ x: last.x + Math.sin(last.angle) * last.speed * ahead, z: last.z + Math.cos(last.angle) * last.speed * ahead, angle: last.angle, speed: last.speed });
+      return clampPose({ x: last.x + Math.sin(last.angle) * last.speed * ahead, y: last.y, z: last.z + Math.cos(last.angle) * last.speed * ahead, angle: last.angle, speed: last.speed });
     }
     let i = s.length - 1;
     while (i > 0 && s[i - 1].t > time) i--;
     const a = s[i - 1], b = s[i], k = (time - a.t) / (b.t - a.t || 1);
-    return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, angle: a.angle + wrapAngle(b.angle - a.angle) * k, speed: a.speed + (b.speed - a.speed) * k };
+    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, angle: a.angle + wrapAngle(b.angle - a.angle) * k, speed: a.speed + (b.speed - a.speed) * k };
   }
 }
 // netcode-helpers:end
 
+// ============================================================================
+// 05 · GAME STATE
+// The variables the game keeps track of while it runs, and how a car and a round are created.
+// ============================================================================
 const keys = Object.create(null);
 let fireHeld = false;
+// One-shot ability presses (Shift = boost, F = jump): queued by the keyboard handler, used by the next simulation step.
+const pendingActions = { boost: false, jump: false };
 let selectedCarIndex = 0;
 let role = null;
 let room = '';
@@ -202,9 +281,9 @@ let lastShownStatus = '';     // for the one-shot "GO!" flash
 let goUntil = 0;
 
 // The guest's packet: its own car pose (it owns its movement) plus the latest shot it fired.
-function blankInput() { return { pose: false, round: 0, x: 0, z: 0, angle: 0, speed: 0, shotSeq: 0, shotX: 0, shotZ: 0, shotAngle: 0, sentAt: 0 }; }
+function blankInput() { return { pose: false, round: 0, x: 0, z: 0, y: 0, angle: 0, speed: 0, shotSeq: 0, shotX: 0, shotZ: 0, shotAngle: 0, sentAt: 0 }; }
 function makeCar(id, x, z, angle, vehicle) {
-  return { id, x, z, angle, speed: 0, health: CONFIG.maxHealth, cooldownUntil: 0, eliminated: false, vehicle: vehicle.id };
+  return { id, x, y: 0, angle, z, speed: 0, health: vehicle.maxHealth, maxHealth: vehicle.maxHealth, cooldownUntil: 0, eliminated: false, vehicle: vehicle.id };
 }
 function createRoundState(status = 'waiting') {
   const p1Car = vehicleById(roomMeta?.hostVehicle || selectedCar().id);
@@ -219,27 +298,15 @@ function createRoundState(status = 'waiting') {
     projectiles: [],
   };
 }
-function selectedCar() { return CARS[selectedCarIndex]; }
-function vehicleById(id) { return CARS.find(car => car.id === id) || CARS[0]; }
-// localStorage can throw (blocked cookies, some private modes). The game must still run then, it just forgets.
-function storageGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
-function storageSet(key, value) { try { localStorage.setItem(key, value); } catch { /* ignore */ } }
-const NAME_KEY = 'road-rumble-driver-name';
-const URL_KEY = 'road-rumble-database-url';
-function saveDriverName(name) { if (name.length >= 2) storageSet(NAME_KEY, name); }
-// Letters, numbers, _ and - only (spaces become _). Names are unique case-insensitively, so "Joe" and "joe" are the same driver.
-function cleanName(value) { return String(value || '').trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_-]/g, '').replace(/^[_-]+/, '').slice(0, 16); }
-function cleanCode(value) { return value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); }
-function normalizeUrl(value) { return value.trim().replace(/\/$/, ''); }
-function randomId(prefix = 'id') { return `${prefix}-${Math.random().toString(36).slice(2, 10)}`; }
-function randomRoom() { return Math.random().toString(36).slice(2, 8).toUpperCase(); }
-function ownPlayerKey() { return role === 'host' ? 'p1' : 'p2'; }
-function opponentKey(key) { return key === 'p1' ? 'p2' : 'p1'; }
-function currentName() { return cleanName(ui.username.value); }
-function setMenuStatus(text) { ui.menuStatus.textContent = text; }
-function setJoinStatus(text) { ui.joinStatus.textContent = text; }
+function selectedCar() { return VEHICLES[selectedCarIndex]; }
+function vehicleById(id) { return VEHICLES.find(vehicle => vehicle.id === id) || VEHICLES[0]; }
+function vehicleOf(car) { return vehicleById(car.vehicle); }
+function ownCar() { return state.cars[ownPlayerKey()]; }
 
-// ----- Firebase REST relay -------------------------------------------------
+// ============================================================================
+// 06 · FIREBASE REST RELAY
+// Plain web requests to your Realtime Database. Rooms live under road-rumble/rooms.
+// ============================================================================
 function databaseReady(target = ui.menuStatus) {
   databaseUrl = normalizeUrl(ui.firebase.value);
   if (!/^https:\/\/.+\.(firebaseio\.com|firebasedatabase\.app)$/.test(databaseUrl)) {
@@ -267,136 +334,16 @@ async function publicRoomsRequest() {
 function playerRecord(name) {
   return { id: randomId('driver'), name, vehicle: selectedCar().id, joinedAt: Date.now(), lastSeenAt: Date.now() };
 }
-// ----- Three.js arena ------------------------------------------------------
-const gameCanvas = $('#game');
-const scene = new THREE.Scene();
-scene.background = new THREE.Color('#9bdcff');
-scene.fog = new THREE.Fog('#9bdcff', 37, 110);
-const camera = new THREE.PerspectiveCamera(64, 1100 / 620, .1, 190);
-const cameraTarget = new THREE.Vector3();
-const renderer = new THREE.WebGLRenderer({ canvas: gameCanvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(1100, 620, false);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-scene.add(new THREE.HemisphereLight('#f4fcff', '#3d542b', 2.8));
-const sun = new THREE.DirectionalLight('#fff2c9', 2.6);
-sun.position.set(24, 35, 18); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); scene.add(sun);
-
-function sceneMesh(shape, color, x = 0, y = 0, z = 0, materialOptions = {}) {
-  const material = new THREE.MeshStandardMaterial({ color, roughness: .75, ...materialOptions });
-  const mesh = new THREE.Mesh(shape, material);
-  mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh);
-  return mesh;
-}
-const grass = sceneMesh(new THREE.PlaneGeometry(140, 100), '#72ae55'); grass.rotation.x = -Math.PI / 2;
-const arenaFloor = sceneMesh(new THREE.BoxGeometry(76, .3, 46), '#303840', 0, -.12, 0);
-const innerFloor = sceneMesh(new THREE.PlaneGeometry(72, 42), '#3c454e', 0, .04, 0); innerFloor.rotation.x = -Math.PI / 2;
-for (let z = -18; z <= 18; z += 8) sceneMesh(new THREE.BoxGeometry(.25, .045, 4), '#ffd84f', 0, .09, z, { emissive: '#6a5100', emissiveIntensity: .25 });
-function barrier(x, z, width, depth) { return sceneMesh(new THREE.BoxGeometry(width, 1.15, depth), '#e7e0d1', x, .55, z, { roughness: .9 }); }
-barrier(0, -22.5, 76, 1); barrier(0, 22.5, 76, 1); barrier(-37.5, 0, 1, 46); barrier(37.5, 0, 1, 46);
-for (const [x, z] of [[-32,-17],[32,-17],[-32,17],[32,17]]) sceneMesh(new THREE.ConeGeometry(.75, 2.5, 16), '#ff7748', x, 1.25, z);
-for (const z of [-15, 15]) {
-  const pad = sceneMesh(new THREE.CircleGeometry(3.4, 32), '#202a32', 0, .08, z); pad.rotation.x = -Math.PI / 2;
-  const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({length:33}, (_,i) => new THREE.Vector3(Math.cos(i/32*Math.PI*2)*3.35,.11,z+Math.sin(i/32*Math.PI*2)*3.35))), new THREE.LineBasicMaterial({ color: z < 0 ? '#38a6d8' : '#fa5959' })); scene.add(ring);
-}
-
-function makeLabel(text, color) {
-  const labelCanvas = document.createElement('canvas'); labelCanvas.width = 256; labelCanvas.height = 72;
-  const ctx = labelCanvas.getContext('2d'); ctx.clearRect(0, 0, 256, 72);
-  ctx.fillStyle = '#10151f'; ctx.beginPath(); ctx.roundRect(4, 5, 248, 61, 18); ctx.fill();
-  ctx.fillStyle = color; ctx.font = '800 30px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 128, 36);
-  const texture = new THREE.CanvasTexture(labelCanvas); const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true })); sprite.scale.set(3.8, 1.07, 1); return sprite;
-}
-function makeCarModel(color, accent, label) {
-  const group = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(3.2, .75, 5.3), new THREE.MeshStandardMaterial({ color, metalness: .25, roughness: .28 }));
-  body.position.y = .78; body.castShadow = true; group.add(body);
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(2.8, .2, 1.35), new THREE.MeshStandardMaterial({ color: '#151c24', roughness: .4 })); hood.position.set(0, 1.12, 1.35); group.add(hood);
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.46, .78, 2.32), new THREE.MeshStandardMaterial({ color: accent, metalness: .15, roughness: .08 })); cabin.position.set(0, 1.43, -.25); cabin.castShadow = true; group.add(cabin);
-  const bumperMat = new THREE.MeshStandardMaterial({ color: '#111821', roughness: .7 });
-  for (const z of [-2.68, 2.68]) { const bumper = new THREE.Mesh(new THREE.BoxGeometry(3.28, .26, .28), bumperMat); bumper.position.set(0, .48, z); group.add(bumper); }
-  const tireMat = new THREE.MeshStandardMaterial({ color: '#0d1218', roughness: .9 });
-  for (const [x, z] of [[-1.66,-1.62],[1.66,-1.62],[-1.66,1.62],[1.66,1.62]]) { const wheel = new THREE.Mesh(new THREE.CylinderGeometry(.55,.55,.42,14), tireMat); wheel.rotation.z = Math.PI / 2; wheel.position.set(x,.55,z); wheel.castShadow = true; group.add(wheel); }
-  if (label) { const sprite = makeLabel(label, color); sprite.position.set(0, 3.25, 0); group.add(sprite); }
-  return group;
-}
-const carModels = {};
-function ensureCarModel(key, car) {
-  if (carModels[key]?.userData.vehicle === car.vehicle) return;
-  if (carModels[key]) scene.remove(carModels[key]);
-  const vehicle = vehicleById(car.vehicle);
-  const color = key === 'p2' && vehicle.id === 'roadster' ? '#fa5959' : vehicle.color;
-  const accent = key === 'p2' && vehicle.id === 'roadster' ? '#ffd7d7' : vehicle.accent;
-  carModels[key] = makeCarModel(color, accent, key.toUpperCase());
-  carModels[key].userData.vehicle = car.vehicle;
-  scene.add(carModels[key]);
-}
-ensureCarModel('p1', state.cars.p1); ensureCarModel('p2', state.cars.p2);
-const projectileModels = new Map();
-
-// A separate 3D preview uses the same reusable vehicle definition.
-const previewCanvas = $('#car-preview');
-const previewScene = new THREE.Scene();
-previewScene.background = new THREE.Color('#b9ecff');
-const previewCamera = new THREE.PerspectiveCamera(35, 460 / 205, .1, 50); previewCamera.position.set(7, 4.4, 8); previewCamera.lookAt(0, .8, 0);
-const previewRenderer = new THREE.WebGLRenderer({ canvas: previewCanvas, antialias: true, alpha: true }); previewRenderer.setPixelRatio(Math.min(devicePixelRatio, 2)); previewRenderer.setSize(460, 205, false);
-previewScene.add(new THREE.HemisphereLight('#ffffff', '#46602d', 3)); const previewSun = new THREE.DirectionalLight('#fff7d8', 2.5); previewSun.position.set(5,8,6); previewScene.add(previewSun);
-let previewCar = makeCarModel(CARS[0].color, CARS[0].accent); previewScene.add(previewCar);
-const previewGround = new THREE.Mesh(new THREE.CircleGeometry(5.3, 48), new THREE.MeshStandardMaterial({ color: '#71aa55', roughness: 1 })); previewGround.rotation.x = -Math.PI / 2; previewGround.position.y = -.04; previewScene.add(previewGround);
-// Only draw the menu preview while the menu is visible (it used to keep a second WebGL scene running during matches).
-function animatePreview(time) { if (!ui.menu.classList.contains('hidden')) { previewCar.rotation.y = time * .0007; previewRenderer.render(previewScene, previewCamera); } requestAnimationFrame(animatePreview); }
-requestAnimationFrame(animatePreview);
-
-// ----- Menu and room browser ---------------------------------------------
-function updateCarPicker() {
-  const car = selectedCar(); ui.carName.textContent = car.name; ui.carDescription.textContent = car.description; ui.selectCar.textContent = '✓ SELECTED';
-  if (previewCar?.userData.vehicle !== car.id) {
-    previewScene.remove(previewCar); previewCar = makeCarModel(car.color, car.accent); previewCar.userData.vehicle = car.id; previewScene.add(previewCar);
-  }
-}
-function validatePlayer(target) {
-  const name = cleanName(ui.username.value); ui.username.value = name;
-  if (name.length < 2) { target.textContent = 'Enter a driver name with at least two characters.'; return null; }
-  saveDriverName(name);
-  return name;
-}
-function releaseControls() { for (const key of Object.keys(keys)) keys[key] = false; fireHeld = false; }
-function showLeaderboard() { ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.leaderboardScreen?.classList.remove('hidden'); }
-function showMenu() { releaseControls(); ui.leaderboardScreen?.classList.add('hidden'); refreshMyStats(); ui.join.classList.add('hidden'); ui.game.classList.add('hidden'); ui.menu.classList.remove('hidden'); }
-function showJoin() { ui.menu.classList.add('hidden'); ui.join.classList.remove('hidden'); }
-function showGame() { releaseControls(); ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.game.classList.remove('hidden'); ui.roomDisplay.textContent = room; fitRenderer(); }
-function updateRoomList() {
-  const query = cleanName(ui.hostSearch.value).toLowerCase();
-  const filtered = roomListCache.filter(item => item.meta.hostName.toLowerCase().includes(query));
-  ui.roomList.textContent = '';
-  if (!filtered.length) { const empty = document.createElement('p'); empty.className = 'empty-rooms'; empty.textContent = query ? 'No open rooms match that driver.' : 'No public rooms are waiting right now.'; ui.roomList.append(empty); return; }
-  for (const item of filtered) {
-    const row = document.createElement('div'); row.className = 'room-row';
-    const identity = document.createElement('div'); const name = document.createElement('strong'); const detail = document.createElement('small'); name.textContent = item.meta.hostName; detail.textContent = `ROOM ${item.code} · 1 / 2 DRIVERS`; identity.append(name, detail);
-    const join = document.createElement('button'); join.type = 'button'; join.textContent = 'JOIN'; join.addEventListener('click', () => { ui.roomCode.value = item.code; joinRoom(); });
-    row.append(identity, join); ui.roomList.append(row);
-  }
-}
-async function refreshRooms() {
-  if (!databaseReady(ui.joinStatus)) return;
-  setJoinStatus('Looking for open rooms…');
-  try {
-    const data = await publicRoomsRequest();
-    roomListCache = Object.entries(data || {}).map(([code, value]) => ({ code, ...value })).filter(item => item.meta?.status === 'waiting' && item.meta?.public && !item.players?.p2 && item.meta?.hostName);
-    roomListCache.sort((a, b) => (b.meta.createdAt || 0) - (a.meta.createdAt || 0));
-    updateRoomList(); setJoinStatus(roomListCache.length ? `${roomListCache.length} open room${roomListCache.length === 1 ? '' : 's'} found.` : '');
-  } catch { setJoinStatus('Could not load rooms. Check your Firebase URL and rules.'); }
-}
-
-// ----- Accounts, unique driver names and the leaderboard ----------------------
+// ============================================================================
+// 07 · ACCOUNTS, UNIQUE DRIVER NAMES AND THE LEADERBOARD
+// Anonymous sign-in, claiming a name, the top-10 list. Needs FIREBASE_API_KEY (section 1).
+// ============================================================================
 // Every browser signs in anonymously with Firebase Authentication (REST), which gives it a stable user id.
 //  - A driver name is claimed at  usernames/<lowercase name>  and can belong to one user id only.
 //  - Each player's record lives at  leaderboard/<user id>  (wins + matches played).
 // The database rules enforce both. With no FIREBASE_API_KEY set, none of this is active and the game
 // plays as before (no unique names, no leaderboard).
 const RANKED = !!FIREBASE_API_KEY;
-const AUTH_KEY = 'road-rumble-auth', CLAIM_KEY = 'road-rumble-claimed-name';
 let authState = loadAuth(), authPromise = null;
 let claimedName = storageGet(CLAIM_KEY) || '';
 let identityBusy = false, myStats = null, recordedMatch = '', hintTimer = 0, hintSeq = 0;
@@ -590,7 +537,225 @@ function checkMatchResult() {
 }
 function openLeaderboard() { showLeaderboard(); loadLeaderboard(); }
 
-// ----- Multiplayer room lifecycle ----------------------------------------
+// ============================================================================
+// 08 · 3D ARENA
+// The scene, camera, lights, floor and walls.
+// ============================================================================
+const gameCanvas = $('#game');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#9bdcff');
+scene.fog = new THREE.Fog('#9bdcff', 37, 110);
+const camera = new THREE.PerspectiveCamera(64, 1100 / 620, .1, 190);
+const cameraTarget = new THREE.Vector3();
+const renderer = new THREE.WebGLRenderer({ canvas: gameCanvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(1100, 620, false);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+scene.add(new THREE.HemisphereLight('#f4fcff', '#3d542b', 2.8));
+const sun = new THREE.DirectionalLight('#fff2c9', 2.6);
+sun.position.set(24, 35, 18); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); scene.add(sun);
+
+function sceneMesh(shape, color, x = 0, y = 0, z = 0, materialOptions = {}) {
+  const material = new THREE.MeshStandardMaterial({ color, roughness: .75, ...materialOptions });
+  const mesh = new THREE.Mesh(shape, material);
+  mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh);
+  return mesh;
+}
+const grass = sceneMesh(new THREE.PlaneGeometry(140, 100), '#72ae55'); grass.rotation.x = -Math.PI / 2;
+const arenaFloor = sceneMesh(new THREE.BoxGeometry(76, .3, 46), '#303840', 0, -.12, 0);
+const innerFloor = sceneMesh(new THREE.PlaneGeometry(72, 42), '#3c454e', 0, .04, 0); innerFloor.rotation.x = -Math.PI / 2;
+for (let z = -18; z <= 18; z += 8) sceneMesh(new THREE.BoxGeometry(.25, .045, 4), '#ffd84f', 0, .09, z, { emissive: '#6a5100', emissiveIntensity: .25 });
+function barrier(x, z, width, depth) { return sceneMesh(new THREE.BoxGeometry(width, 1.15, depth), '#e7e0d1', x, .55, z, { roughness: .9 }); }
+barrier(0, -22.5, 76, 1); barrier(0, 22.5, 76, 1); barrier(-37.5, 0, 1, 46); barrier(37.5, 0, 1, 46);
+for (const [x, z] of [[-32,-17],[32,-17],[-32,17],[32,17]]) sceneMesh(new THREE.ConeGeometry(.75, 2.5, 16), '#ff7748', x, 1.25, z);
+for (const z of [-15, 15]) {
+  const pad = sceneMesh(new THREE.CircleGeometry(3.4, 32), '#202a32', 0, .08, z); pad.rotation.x = -Math.PI / 2;
+  const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({length:33}, (_,i) => new THREE.Vector3(Math.cos(i/32*Math.PI*2)*3.35,.11,z+Math.sin(i/32*Math.PI*2)*3.35))), new THREE.LineBasicMaterial({ color: z < 0 ? '#38a6d8' : '#fa5959' })); scene.add(ring);
+}
+
+function makeLabel(text, color) {
+  const labelCanvas = document.createElement('canvas'); labelCanvas.width = 256; labelCanvas.height = 72;
+  const ctx = labelCanvas.getContext('2d'); ctx.clearRect(0, 0, 256, 72);
+  ctx.fillStyle = '#10151f'; ctx.beginPath(); ctx.roundRect(4, 5, 248, 61, 18); ctx.fill();
+  ctx.fillStyle = color; ctx.font = '800 30px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 128, 36);
+  const texture = new THREE.CanvasTexture(labelCanvas); const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true })); sprite.scale.set(3.8, 1.07, 1); return sprite;
+}
+// ============================================================================
+// 09 · 3D VEHICLE MODELS
+// What each vehicle looks like. Colours come from vehicles.js; shapes are built here.
+// ============================================================================
+// Each vehicle's `model` (set in vehicles.js) picks one of the builders below. A model is a group of simple
+// boxes and cylinders, built facing +z (the front is +z, the rear is -z). Paint comes from vehicles.js.
+const material = (color, props = {}) => new THREE.MeshStandardMaterial({ color, roughness: .5, ...props });
+function addBox(group, size, mat, position, rotationX = 0) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), mat);
+  mesh.position.set(...position); mesh.rotation.x = rotationX; mesh.castShadow = true; group.add(mesh); return mesh;
+}
+// Cylinders stand up by default; pass a rotation to lay them on their side (wheels, barrels).
+function addCylinder(group, [radius, length, segments = 14], mat, position, rotation = [0, 0, 0]) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, segments), mat);
+  mesh.position.set(...position); mesh.rotation.set(...rotation); mesh.castShadow = true; group.add(mesh); return mesh;
+}
+const VEHICLE_MODELS = {
+  car: {
+    labelHeight: 3.25, rearZ: -2.65,
+    build(group, paint) {
+      const dark = material('#111821', { roughness: .7 }), tire = material('#0d1218', { roughness: .9 });
+      addBox(group, [3.2, .75, 5.3], material(paint.body, { metalness: .25, roughness: .28 }), [0, .78, 0]);                  // body
+      addBox(group, [2.8, .2, 1.35], material('#151c24', { roughness: .4 }), [0, 1.12, 1.35]);                                // hood
+      addBox(group, [2.46, .78, 2.32], material(paint.accent, { metalness: .15, roughness: .08 }), [0, 1.43, -.25]);          // cabin
+      for (const z of [-2.68, 2.68]) addBox(group, [3.28, .26, .28], dark, [0, .48, z]);                                      // bumpers
+      for (const [x, z] of [[-1.66, -1.62], [1.66, -1.62], [-1.66, 1.62], [1.66, 1.62]]) addCylinder(group, [.55, .42], tire, [x, .55, z], [0, 0, Math.PI / 2]); // wheels
+    },
+  },
+  tank: {
+    labelHeight: 4.1, rearZ: -2.85,
+    build(group, paint) {
+      const hull = material(paint.body, { metalness: .3, roughness: .45 }), armor = material(paint.accent, { metalness: .25, roughness: .4 });
+      const steel = material('#2a323b', { metalness: .4, roughness: .6 }), rubber = material('#10161d', { roughness: .9 });
+      for (const side of [-1, 1]) {
+        addBox(group, [1.05, .95, 5.7], rubber, [side * 1.95, .6, 0]);                                                         // track
+        addBox(group, [1.3, .22, 5.9], steel, [side * 1.95, 1.15, 0]);                                                         // fender
+        for (const z of [-2.1, -1.05, 0, 1.05, 2.1]) addCylinder(group, [.46, 1.12], steel, [side * 1.95, .55, z], [0, 0, Math.PI / 2]); // road wheels
+      }
+      addBox(group, [3.0, .9, 4.9], hull, [0, 1.3, 0]);                                                                        // hull
+      addBox(group, [2.9, .55, 1.5], hull, [0, 1.15, 2.7], .35);                                                               // sloped front armour
+      addBox(group, [2.2, .85, 2.5], hull, [0, 2.1, -.35]);                                                                    // turret
+      addBox(group, [1.8, .3, 1.6], armor, [0, 2.65, -.35]);                                                                   // turret roof
+      addCylinder(group, [.55, .35, 16], steel, [.6, 2.95, -.7]);                                                              // hatch
+      addCylinder(group, [.26, 3.8], steel, [0, 2.15, 2.1], [Math.PI / 2, 0, 0]);                                              // cannon barrel
+      addCylinder(group, [.38, .6], armor, [0, 2.15, 4.05], [Math.PI / 2, 0, 0]);                                              // muzzle brake
+    },
+  },
+  roadster: {
+    labelHeight: 3.0, rearZ: -2.75,
+    build(group, paint) {
+      const body = material(paint.body, { metalness: .35, roughness: .22 }), dark = material('#141b23', { roughness: .6 });
+      const glass = material(paint.accent, { metalness: .1, roughness: .05, transparent: true, opacity: .75 }), trim = material('#f4f7fa', { metalness: .3, roughness: .3 });
+      addBox(group, [3.0, .5, 5.5], body, [0, .62, 0]);                                                                        // low body
+      addBox(group, [2.6, .32, 2.0], body, [0, .78, 2.3], .22);                                                                // long sloping nose
+      addBox(group, [2.7, .4, 1.6], body, [0, .85, -2.0]);                                                                     // rear deck
+      addBox(group, [1.9, .3, 1.7], dark, [0, .9, -.45]);                                                                      // open cockpit
+      addBox(group, [2.3, .55, .12], glass, [0, 1.25, .5], -.5);                                                               // windshield, leaning back
+      addBox(group, [2.6, .12, .7], trim, [0, 1.45, -2.45]);                                                                   // rear wing
+      for (const x of [-.9, .9]) addBox(group, [.1, .55, .1], dark, [x, 1.15, -2.4]);                                          // wing struts
+      for (const [x, z] of [[-1.58, -1.7], [1.58, -1.7], [-1.58, 1.7], [1.58, 1.7]]) addCylinder(group, [.58, .5], dark, [x, .58, z], [0, 0, Math.PI / 2]); // wheels
+    },
+  },
+};
+// Exhaust flame shown while a vehicle with a boost is boosting (also on the rival's screen: it is switched on by speed).
+function makeFlame(rearZ) {
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(.55, 2.2, 12), new THREE.MeshBasicMaterial({ color: '#ff9a2e' }));
+  flame.rotation.x = -Math.PI / 2; flame.position.set(0, .7, rearZ - 1.1); flame.visible = false; return flame;
+}
+// side is 'p1' or 'p2' (picks the paint); label is the floating name tag ('P1' / 'P2'), or nothing for the menu preview.
+function makeVehicleModel(vehicle, side, label) {
+  const spec = VEHICLE_MODELS[vehicle.model] || VEHICLE_MODELS.car, paint = vehicle.paint[side] || vehicle.paint.p1;
+  const group = new THREE.Group(); spec.build(group, paint);
+  if (vehicle.boost) { group.userData.flame = makeFlame(spec.rearZ); group.add(group.userData.flame); }
+  if (label) { const sprite = makeLabel(label, paint.body); sprite.position.set(0, spec.labelHeight, 0); group.add(sprite); }
+  return group;
+}
+const carModels = {};
+function ensureCarModel(key, car) {
+  if (carModels[key]?.userData.vehicle === car.vehicle) return;
+  if (carModels[key]) scene.remove(carModels[key]);
+  carModels[key] = makeVehicleModel(vehicleOf(car), key, key.toUpperCase());
+  carModels[key].userData.vehicle = car.vehicle;
+  scene.add(carModels[key]);
+}
+ensureCarModel('p1', state.cars.p1); ensureCarModel('p2', state.cars.p2);
+const projectileModels = new Map();
+
+// A separate 3D preview uses the same reusable vehicle definition.
+const previewCanvas = $('#car-preview');
+const previewScene = new THREE.Scene();
+previewScene.background = new THREE.Color('#b9ecff');
+const previewCamera = new THREE.PerspectiveCamera(35, 460 / 205, .1, 50); previewCamera.position.set(7, 4.4, 8); previewCamera.lookAt(0, .8, 0);
+const previewRenderer = new THREE.WebGLRenderer({ canvas: previewCanvas, antialias: true, alpha: true }); previewRenderer.setPixelRatio(Math.min(devicePixelRatio, 2)); previewRenderer.setSize(460, 205, false);
+previewScene.add(new THREE.HemisphereLight('#ffffff', '#46602d', 3)); const previewSun = new THREE.DirectionalLight('#fff7d8', 2.5); previewSun.position.set(5,8,6); previewScene.add(previewSun);
+let previewCar = makeVehicleModel(VEHICLES[0], 'p1'); previewScene.add(previewCar);
+const previewGround = new THREE.Mesh(new THREE.CircleGeometry(5.3, 48), new THREE.MeshStandardMaterial({ color: '#71aa55', roughness: 1 })); previewGround.rotation.x = -Math.PI / 2; previewGround.position.y = -.04; previewScene.add(previewGround);
+// Only draw the menu preview while the menu is visible (it used to keep a second WebGL scene running during matches).
+function animatePreview(time) { if (!ui.menu.classList.contains('hidden')) { previewCar.rotation.y = time * .0007; previewRenderer.render(previewScene, previewCamera); } requestAnimationFrame(animatePreview); }
+requestAnimationFrame(animatePreview);
+
+// ============================================================================
+// 10 · MENU SCREENS
+// Vehicle picker, room list, switching between menu / join / leaderboard / game.
+// ============================================================================
+// Shows the selected vehicle: name, description, stat bars (each bar is relative to the best vehicle in that stat) and abilities.
+function updateCarPicker() {
+  const vehicle = selectedCar();
+  ui.carName.textContent = vehicle.name; ui.carDescription.textContent = vehicle.description; ui.selectCar.textContent = '✓ SELECTED';
+  renderVehicleStats(vehicle); storageSet(VEHICLE_KEY, vehicle.id);
+  if (previewCar?.userData.vehicle !== vehicle.id) {
+    previewScene.remove(previewCar); previewCar = makeVehicleModel(vehicle, 'p1'); previewCar.userData.vehicle = vehicle.id; previewScene.add(previewCar);
+  }
+}
+function renderVehicleStats(vehicle) {
+  if (!ui.carStats) return;
+  const best = measure => Math.max(...VEHICLES.map(measure));
+  const rows = [
+    ['HEALTH', vehicle.maxHealth / best(v => v.maxHealth), `${vehicle.maxHealth} HP`],
+    ['SPEED', vehicle.topSpeed / best(v => v.topSpeed), `${Math.round(vehicle.topSpeed * 10)} KM/H`],
+    ['DAMAGE', vehicle.damage / best(v => v.damage), `${vehicle.damage} PER HIT`],
+    ['FIRE RATE', (1 / vehicle.fireCooldownMs) / best(v => 1 / v.fireCooldownMs), `1 SHOT / ${vehicle.fireCooldownMs / 1000}S`],
+  ];
+  ui.carStats.textContent = '';
+  for (const [label, share, value] of rows) {
+    const row = document.createElement('div'); row.className = 'stat-row';
+    const name = document.createElement('span'); name.textContent = label;
+    const bar = document.createElement('i'); bar.style.setProperty('--v', String(Math.round(share * 100) / 100));
+    const number = document.createElement('b'); number.textContent = value;
+    row.append(name, bar, number); ui.carStats.append(row);
+  }
+  if (ui.carAbilities) {
+    const abilities = [];
+    if (vehicle.boost) abilities.push(`SHIFT · BOOST — ${vehicle.boost.cooldownMs / 1000}S COOLDOWN`);
+    if (vehicle.jump) abilities.push(`F · JUMP — ${vehicle.jump.cooldownMs / 1000}S COOLDOWN`);
+    ui.carAbilities.textContent = abilities.join('\n') || 'NO SPECIAL ABILITIES';
+  }
+}
+function validatePlayer(target) {
+  const name = cleanName(ui.username.value); ui.username.value = name;
+  if (name.length < 2) { target.textContent = 'Enter a driver name with at least two characters.'; return null; }
+  saveDriverName(name);
+  return name;
+}
+function releaseControls() { for (const key of Object.keys(keys)) keys[key] = false; fireHeld = false; clearActions(); }
+function showLeaderboard() { ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.leaderboardScreen?.classList.remove('hidden'); }
+function showMenu() { releaseControls(); ui.leaderboardScreen?.classList.add('hidden'); refreshMyStats(); ui.join.classList.add('hidden'); ui.game.classList.add('hidden'); ui.menu.classList.remove('hidden'); }
+function showJoin() { ui.menu.classList.add('hidden'); ui.join.classList.remove('hidden'); }
+function showGame() { releaseControls(); ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.game.classList.remove('hidden'); ui.roomDisplay.textContent = room; fitRenderer(); }
+function updateRoomList() {
+  const query = cleanName(ui.hostSearch.value).toLowerCase();
+  const filtered = roomListCache.filter(item => item.meta.hostName.toLowerCase().includes(query));
+  ui.roomList.textContent = '';
+  if (!filtered.length) { const empty = document.createElement('p'); empty.className = 'empty-rooms'; empty.textContent = query ? 'No open rooms match that driver.' : 'No public rooms are waiting right now.'; ui.roomList.append(empty); return; }
+  for (const item of filtered) {
+    const row = document.createElement('div'); row.className = 'room-row';
+    const identity = document.createElement('div'); const name = document.createElement('strong'); const detail = document.createElement('small'); name.textContent = item.meta.hostName; detail.textContent = `ROOM ${item.code} · 1 / 2 DRIVERS`; identity.append(name, detail);
+    const join = document.createElement('button'); join.type = 'button'; join.textContent = 'JOIN'; join.addEventListener('click', () => { ui.roomCode.value = item.code; joinRoom(); });
+    row.append(identity, join); ui.roomList.append(row);
+  }
+}
+async function refreshRooms() {
+  if (!databaseReady(ui.joinStatus)) return;
+  setJoinStatus('Looking for open rooms…');
+  try {
+    const data = await publicRoomsRequest();
+    roomListCache = Object.entries(data || {}).map(([code, value]) => ({ code, ...value })).filter(item => item.meta?.status === 'waiting' && item.meta?.public && !item.players?.p2 && item.meta?.hostName);
+    roomListCache.sort((a, b) => (b.meta.createdAt || 0) - (a.meta.createdAt || 0));
+    updateRoomList(); setJoinStatus(roomListCache.length ? `${roomListCache.length} open room${roomListCache.length === 1 ? '' : 's'} found.` : '');
+  } catch { setJoinStatus('Could not load rooms. Check your Firebase URL and rules.'); }
+}
+
+// ============================================================================
+// 11 · ROOM LIFECYCLE
+// Hosting, joining, polling, the countdown, and leaving.
+// ============================================================================
 async function hostRoom() {
   if (!databaseReady(ui.menuStatus)) return;
   const name = await ensureDriver(ui.menuStatus); if (!name) return;
@@ -711,9 +876,12 @@ function networkError() { lastNetworkError = performance.now(); ui.connection.te
 function syncedNow() { return Date.now() + (role === 'guest' ? hostClockOffset : 0); }
 function noteLatency(ms) { netMs = netMs ? netMs * .8 + ms * .2 : ms; }
 
-// ----- Snapshots: packing (host) and applying (guest) ------------------------
+// ============================================================================
+// 12 · SNAPSHOTS
+// The host packs the game state for the guest; the guest applies it.
+// ============================================================================
 function packCar(car) {
-  return { id: car.id, x: r2(car.x), z: r2(car.z), angle: r3(car.angle), speed: r2(car.speed), health: car.health, cooldownUntil: car.cooldownUntil, eliminated: car.eliminated, vehicle: car.vehicle };
+  return { id: car.id, x: r2(car.x), y: r2(car.y || 0), z: r2(car.z), maxHealth: car.maxHealth, angle: r3(car.angle), speed: r2(car.speed), health: car.health, cooldownUntil: car.cooldownUntil, eliminated: car.eliminated, vehicle: car.vehicle };
 }
 function packState() {
   return {
@@ -746,7 +914,7 @@ function applyGuestSnapshot(raw) {
   } else {
     // The guest owns its own movement, so the host's echo of it is ignored.
     // Only the things the host decides are taken from the snapshot.
-    guestPrediction.health = authoritative.health;
+    guestPrediction.health = authoritative.health; guestPrediction.maxHealth = authoritative.maxHealth;
     guestPrediction.eliminated = authoritative.eliminated;
     guestPrediction.vehicle = authoritative.vehicle;
   }
@@ -766,21 +934,52 @@ function closeRoomAndReturn() {
   state = createRoundState('waiting'); hideResult(); showMenu();
 }
 
-// ----- Simulation ----------------------------------------------------------
-function localInput() { return { up: !!keys.w, down: !!keys.s, left: !!keys.a, right: !!keys.d, fire: fireHeld, sentAt: Date.now() }; }
+// ============================================================================
+// 13 · SIMULATION
+// How the game plays: driving, boost, jump, shooting, damage, and who decides what.
+// ============================================================================
+// ---- 13a · Reading the player's input -----------------------------------------
+// What the local player is asking for this frame. Ability presses are "taken" (used up) once read.
+function takeAction(name) { const pressed = pendingActions[name]; pendingActions[name] = false; return pressed; }
+function clearActions() { pendingActions.boost = false; pendingActions.jump = false; }
+function localInput() { return { up: !!keys.w, down: !!keys.s, left: !!keys.a, right: !!keys.d, fire: fireHeld, boost: takeAction('boost'), jump: takeAction('jump'), sentAt: Date.now() }; }
 function canControl() { return state.match.status === 'match'; }
 function clampToArena(car) {
   car.x = clamp(car.x, -CONFIG.arena.halfWidth + 2, CONFIG.arena.halfWidth - 2);
   car.z = clamp(car.z, -CONFIG.arena.halfDepth + 2, CONFIG.arena.halfDepth - 2);
 }
-function drive(car, input, dt) {
+// ---- 13b · Driving, boost and jump --------------------------------------------
+// Boost (Shift) and jump (F), for vehicles that have them. Runs for the local player's own car only;
+// other players see the result through the pose we send (speed and height).
+function updateAbilities(car, vehicle, input, now) {
+  const boost = vehicle.boost, jump = vehicle.jump;
+  if (input.boost && boost && now >= (car.boostReadyAt || 0)) {
+    car.boostUntil = now + boost.durationMs; car.boostReadyAt = now + boost.cooldownMs;
+    car.speed = Math.max(car.speed, vehicle.topSpeed * 1.2); // instant kick, then it builds up to the boosted top speed
+  }
+  if (input.jump && jump && now >= (car.jumpReadyAt || 0) && !(car.y > 0)) {
+    car.jumpStartedAt = now; car.jumpReadyAt = now + jump.cooldownMs;
+    car.speed = Math.max(car.speed, vehicle.topSpeed * jump.leapSpeed); // leap forward
+  }
+  const age = now - (car.jumpStartedAt ?? -1e12), t = jump ? age / jump.durationMs : 2;
+  car.y = jump && t >= 0 && t < 1 ? 4 * jump.height * t * (1 - t) : 0; // a smooth arc: 0 -> height -> 0
+}
+function drive(car, input, dt, now) {
   if (car.eliminated) return;
-  const vehicle = CARS.find(item => item.id === car.vehicle) || CARS[0];
-  const acceleration = input.up ? vehicle.acceleration : input.down ? -15 : 0;
-  car.speed += acceleration * dt; car.speed *= Math.pow(.14, dt); car.speed = Math.max(-8, Math.min(vehicle.maxSpeed, car.speed));
+  const vehicle = vehicleOf(car);
+  updateAbilities(car, vehicle, input, now);
+  const airborne = car.y > 0, boosting = now < (car.boostUntil || 0);
+  const topSpeed = vehicle.topSpeed * (boosting ? vehicle.boost.speedMultiplier : 1);
+  if (!airborne) { // in the air you keep your momentum: no throttle, no friction
+    const throttle = topSpeed * -Math.log(CONFIG.drag); // the push that settles at exactly topSpeed once friction balances it
+    car.speed += (input.up ? throttle : input.down ? -throttle * .75 : 0) * dt;
+    car.speed *= Math.pow(CONFIG.drag, dt);
+  }
+  const fastest = vehicle.topSpeed * Math.max(vehicle.boost?.speedMultiplier || 1, vehicle.jump?.leapSpeed || 1) * 1.1;
+  car.speed = clamp(car.speed, -vehicle.topSpeed * .8, fastest);
   // With this camera's forward axis, positive yaw appears screen-left. Invert
   // the yaw signs so A steers left and D steers right for the player.
-  if (Math.abs(car.speed) > .25) car.angle += (input.left ? 1 : input.right ? -1 : 0) * 2.35 * dt * Math.sign(car.speed);
+  if (Math.abs(car.speed) > .25) car.angle += (input.left ? 1 : input.right ? -1 : 0) * vehicle.turnRate * (airborne ? .6 : 1) * dt * Math.sign(car.speed);
   car.x += Math.sin(car.angle) * car.speed * dt; car.z += Math.cos(car.angle) * car.speed * dt;
   clampToArena(car);
 }
@@ -788,6 +987,7 @@ function drive(car, input, dt) {
 // drawn on their screen), so the two sides never fight over one car's position.
 function resolveOwnCollision(own, other, share = .5) {
   if (!other || own.eliminated) return;
+  if ((own.y || 0) > CONFIG.airborneSafeHeight || (other.y || 0) > CONFIG.airborneSafeHeight) return; // someone is in the air: drive through
   const dx = other.x - own.x, dz = other.z - own.z, distance = Math.hypot(dx, dz), minDistance = 4.1;
   if (!distance || distance >= minDistance) return;
   const push = (minDistance - distance) * share;
@@ -795,20 +995,24 @@ function resolveOwnCollision(own, other, share = .5) {
   own.speed = (other.speed || 0) * .54;
   clampToArena(own);
 }
+// ---- 13c · Weapons and hits (the HOST decides all damage) ---------------------
 function fireProjectile(owner, now) {
   const car = state.cars[owner]; if (car.eliminated || now < car.cooldownUntil) return;
-  car.cooldownUntil = now + CONFIG.fireCooldownMs;
-  state.projectiles.push({ id: randomId('shot'), owner, x: car.x + Math.sin(car.angle) * 3.2, z: car.z + Math.cos(car.angle) * 3.2, angle: car.angle, createdAt: now });
+  const vehicle = vehicleOf(car);
+  car.cooldownUntil = now + vehicle.fireCooldownMs;
+  state.projectiles.push({ id: randomId('shot'), owner, damage: vehicle.damage, x: car.x + Math.sin(car.angle) * 3.2, z: car.z + Math.cos(car.angle) * 3.2, angle: car.angle, createdAt: now });
 }
 function updateProjectiles(dt, now) {
   const remaining = [];
   for (const projectile of state.projectiles) {
     projectile.x += Math.sin(projectile.angle) * CONFIG.projectileSpeed * dt; projectile.z += Math.cos(projectile.angle) * CONFIG.projectileSpeed * dt;
-    const target = state.cars[opponentKey(projectile.owner)];
-    const hit = !target.eliminated && Math.hypot(projectile.x - target.x, projectile.z - target.z) < CONFIG.hitRadius;
+    const target = state.cars[opponentKey(projectile.owner)], targetVehicle = vehicleOf(target);
+    const dodged = targetVehicle.jump?.dodgesShots && (target.y || 0) > CONFIG.airborneSafeHeight; // shells fly under a jumping car
+    const hit = !target.eliminated && !dodged && Math.hypot(projectile.x - target.x, projectile.z - target.z) < targetVehicle.hitRadius;
     if (hit) {
-      target.health = Math.max(0, target.health - CONFIG.damagePerHit);
-      if (target.health === 0) { target.eliminated = true; target.speed = 0; finishMatch(projectile.owner, now); }
+      const damage = projectile.damage ?? vehicleOf(state.cars[projectile.owner]).damage;
+      target.health = Math.max(0, target.health - damage);
+      if (target.health === 0) { target.eliminated = true; target.speed = 0; target.y = 0; finishMatch(projectile.owner, now); }
       continue;
     }
     const expired = now - projectile.createdAt > CONFIG.projectileLifetimeMs || Math.abs(projectile.x) > 39 || Math.abs(projectile.z) > 25;
@@ -823,6 +1027,7 @@ function finishMatch(winner, now) {
   roomRequest('meta', 'PATCH', { status: 'finished', hostSeenAt: now }).catch(networkError);
 }
 
+// ---- 13d · Host side: receives the guest, runs the match ----------------------
 // Host: the guest's pose packet arrives (from the event stream). The pose is
 // sanity-clamped, stored for hit detection, and buffered for smooth drawing.
 function acceptGuestPacket(packet) {
@@ -831,7 +1036,7 @@ function acceptGuestPacket(packet) {
   const car = state.cars.p2;
   if (car.eliminated || ![packet.x, packet.z, packet.angle, packet.speed].every(Number.isFinite)) return;
   const pose = clampPose(packet);
-  car.x = pose.x; car.z = pose.z; car.angle = pose.angle; car.speed = pose.speed;
+  car.x = pose.x; car.y = pose.y; car.z = pose.z; car.angle = pose.angle; car.speed = pose.speed;
   remoteTrack.push(pose, packet.sentAt);
 }
 // Host: turn a *new* guest shot into a real projectile. Hits are still decided here.
@@ -841,13 +1046,14 @@ function spawnGuestShot(now) {
   lastP2ShotSeq = input.shotSeq;
   const car = state.cars.p2;
   if (car.eliminated || input.round !== state.match.round) return;
-  if (now - p2LastShotAt < CONFIG.fireCooldownMs * .8) return; // small allowance for network jitter
+  const vehicle = vehicleOf(car); // the HOST decides damage and fire rate from the guest's vehicle, never from the guest's message
+  if (now - p2LastShotAt < vehicle.fireCooldownMs * .8) return; // small allowance for network jitter
   if (![input.shotX, input.shotZ, input.shotAngle].every(Number.isFinite)) return;
   p2LastShotAt = now;
-  state.projectiles.push({ id: `p2-${input.shotSeq}`, owner: 'p2', x: clamp(input.shotX, -39, 39), z: clamp(input.shotZ, -25, 25), angle: input.shotAngle, createdAt: now });
+  state.projectiles.push({ id: `p2-${input.shotSeq}`, owner: 'p2', damage: vehicle.damage, x: clamp(input.shotX, -39, 39), z: clamp(input.shotZ, -25, 25), angle: input.shotAngle, createdAt: now });
 }
 function simulateHost(dt, now) {
-  if (state.match.status === 'waiting') { drive(state.cars.p1, localInput(), dt); resolveOwnCollision(state.cars.p1, state.cars.p2, 1); return; }
+  if (state.match.status === 'waiting') { drive(state.cars.p1, localInput(), dt, now); resolveOwnCollision(state.cars.p1, state.cars.p2, 1); return; }
   if (state.match.status === 'countdown') {
     // countdownEndsAt is stored as a Unix timestamp (Date.now()), so compare
     // it with the same clock instead of performance.now() from the render loop.
@@ -857,17 +1063,18 @@ function simulateHost(dt, now) {
   }
   if (state.match.status !== 'match') return;
   const p1Input = localInput();
-  drive(state.cars.p1, p1Input, dt); // P2 is not simulated here: its owner streams its pose
+  drive(state.cars.p1, p1Input, dt, now); // P2 is not simulated here: its owner streams its pose
   resolveOwnCollision(state.cars.p1, displayPose('p2'));
   if (p1Input.fire) fireProjectile('p1', now);
   spawnGuestShot(now); updateProjectiles(dt, now);
 }
 
+// ---- 13e · Guest side: drives its own car, fires its own shots ----------------
 // Guest: drive and shoot locally, exactly like the host does for P1.
 function guestFire(wall) {
   const car = state.cars.p2;
   if (!fireHeld || car.eliminated || wall < guestCooldownUntil) return;
-  guestCooldownUntil = wall + CONFIG.fireCooldownMs; guestShotSeq += 1;
+  guestCooldownUntil = wall + vehicleOf(car).fireCooldownMs; guestShotSeq += 1;
   const sx = car.x + Math.sin(car.angle) * 3.2, sz = car.z + Math.cos(car.angle) * 3.2;
   const shot = { id: `p2-${guestShotSeq}`, owner: 'p2', x: sx, z: sz, sx, sz, angle: car.angle, born: performance.now(), seen: false, dead: false };
   guestShots.push(shot); lastGuestShot = shot;
@@ -875,26 +1082,30 @@ function guestFire(wall) {
 }
 function updateGuestShots(dt) {
   if (!guestShots.length) return;
-  const target = displayPose('p1'), now = performance.now();
+  const target = displayPose('p1'), targetVehicle = vehicleOf(state.cars.p1), now = performance.now();
+  const dodged = targetVehicle.jump?.dodgesShots && (target?.y || 0) > CONFIG.airborneSafeHeight;
   guestShots = guestShots.filter(shot => {
     if (shot.dead) return false;
     shot.x += Math.sin(shot.angle) * CONFIG.projectileSpeed * dt; shot.z += Math.cos(shot.angle) * CONFIG.projectileSpeed * dt;
     if (now - shot.born > CONFIG.projectileLifetimeMs || Math.abs(shot.x) > 39 || Math.abs(shot.z) > 25) return false;
     // Cosmetic only: the shot disappears where the guest *sees* the rival. Damage is the host's call.
-    return !(target && Math.hypot(shot.x - target.x, shot.z - target.z) < CONFIG.hitRadius);
+    return !(target && !dodged && Math.hypot(shot.x - target.x, shot.z - target.z) < targetVehicle.hitRadius);
   });
 }
 function simulateGuest(dt, wall) {
   const own = state.cars.p2; if (!own) return;
   if (state.match.status === 'match') {
-    drive(own, localInput(), dt);
+    drive(own, localInput(), dt, wall);
     resolveOwnCollision(own, displayPose('p1'));
     guestFire(wall);
   }
   updateGuestShots(dt);
 }
 
-// ----- Network writes (coalesced: one request in flight, newest data wins) --
+// ============================================================================
+// 14 · NETWORK WRITES
+// Sends our data to Firebase: one request at a time, always the newest data.
+// ============================================================================
 async function sendState() {
   if (!room) return;
   if (stateWriteInFlight) { stateWriteQueued = true; return; }
@@ -908,7 +1119,7 @@ function buildGuestPacket() {
   const car = state.cars.p2, shot = lastGuestShot;
   return {
     pose: true, round: state.match.round || 0,
-    x: r2(car.x), z: r2(car.z), angle: r3(car.angle), speed: r2(car.speed),
+    x: r2(car.x), y: r2(car.y || 0), z: r2(car.z), angle: r3(car.angle), speed: r2(car.speed),
     shotSeq: guestShotSeq, shotX: shot ? r2(shot.sx) : 0, shotZ: shot ? r2(shot.sz) : 0, shotAngle: shot ? r3(shot.angle) : 0,
     sentAt: Date.now(),
   };
@@ -927,7 +1138,10 @@ async function sendGuestInput() {
   if (inputWriteQueued) { inputWriteQueued = false; sendGuestInput(); }
 }
 
-// ----- Remote interpolation + scene synchronization -------------------------
+// ============================================================================
+// 15 · DRAWING THE WORLD
+// Puts models, shells and the camera where they belong each frame.
+// ============================================================================
 function refreshRemoteDisplay() {
   remoteDisplay = role ? remoteTrack.sample(remoteTrack.clock(performance.now())) : null;
 }
@@ -956,7 +1170,7 @@ function syncProjectileModels(dt) {
   const visible = new Set(), blend = 1 - Math.exp(-dt * 22);
   for (const projectile of visibleProjectiles()) {
     visible.add(projectile.id); let model = projectileModels.get(projectile.id);
-    if (!model) { model = new THREE.Mesh(projectileGeometry, projectileMaterials[projectile.owner]); model.castShadow = true; model.position.set(projectile.x, .78, projectile.z); scene.add(model); projectileModels.set(projectile.id, model); }
+    if (!model) { model = new THREE.Mesh(projectileGeometry, projectileMaterials[projectile.owner]); model.castShadow = true; model.scale.setScalar(vehicleOf(state.cars[projectile.owner]).shellScale); model.position.set(projectile.x, .78, projectile.z); scene.add(model); projectileModels.set(projectile.id, model); }
     else if (projectile.smooth) { model.position.x += (projectile.x - model.position.x) * blend; model.position.z += (projectile.z - model.position.z) * blend; }
     else model.position.set(projectile.x, .78, projectile.z);
   }
@@ -966,12 +1180,17 @@ const desiredCamera = new THREE.Vector3();
 function followLocalCar(dt) {
   const viewed = state.cars[role === 'guest' ? 'p2' : 'p1']; if (!viewed) return;
   const forwardX = Math.sin(viewed.angle), forwardZ = Math.cos(viewed.angle);
-  desiredCamera.set(viewed.x - forwardX * 10.5, 6.5, viewed.z - forwardZ * 10.5);
+  desiredCamera.set(viewed.x - forwardX * 10.5, 6.5 + (viewed.y || 0) * .5, viewed.z - forwardZ * 10.5);
   camera.position.lerp(desiredCamera, 1 - Math.exp(-dt * 6)); // same feel at 60 fps, but frame-rate independent
-  cameraTarget.set(viewed.x + forwardX * 7, 1.25, viewed.z + forwardZ * 7); camera.lookAt(cameraTarget);
+  cameraTarget.set(viewed.x + forwardX * 7, 1.25 + (viewed.y || 0) * .6, viewed.z + forwardZ * 7); camera.lookAt(cameraTarget);
 }
+function healthPercent(car) { return Math.round(clamp(car.health / (car.maxHealth || vehicleOf(car).maxHealth), 0, 1) * 100); }
 function healthColor(value) { return value > 55 ? '' : value > 25 ? '#ffd64c' : '#fa5959'; }
 
+// ============================================================================
+// 16 · HUD
+// Health bars, countdown / GO!, the fire-boost-jump rings, the result screen.
+// ============================================================================
 // Only touch the DOM when a value actually changed (this used to rewrite it every frame).
 const hudText = new Map(), hudStyle = new Map();
 function setText(el, value) { value = String(value); if (hudText.get(el) !== value) { hudText.set(el, value); el.textContent = value; } }
@@ -988,27 +1207,35 @@ function setVar(el, name, value) {
   let entry = hudStyle.get(el); if (!entry) hudStyle.set(el, entry = {});
   if (entry[name] !== value) { entry[name] = value; el.style.setProperty(name, value); }
 }
-// Milliseconds until the local player can fire again. Both values are in the local player's own clock, so skew can't affect it.
-function cooldownRemaining() {
-  const until = role === 'guest' ? guestCooldownUntil : (state.cars.p1?.cooldownUntil || 0);
-  return Math.max(0, until - Date.now());
+// One cooldown ring: fills while the ability recharges, glows green when ready, turns orange while it is active.
+function paintRing(ring, labelEl, { visible, totalMs, remainingMs, readyText, activeMs = 0, activeTotalMs = 1, activeText = '' }) {
+  if (!ring) return; // older index.html without this ring
+  setClass(ring, 'hidden', !visible); if (!visible) return;
+  const active = activeMs > 0;
+  setVar(ring, '--p', String(Math.round(clamp(active ? activeMs / activeTotalMs : 1 - remainingMs / totalMs, 0, 1) * 100)));
+  setClass(ring, 'active', active); setClass(ring, 'ready', !active && remainingMs <= 0);
+  setText(labelEl, active ? activeText : remainingMs > 0 ? (remainingMs / 1000).toFixed(1) : readyText);
 }
+// All times below are on the local player's own clock, so clock differences between players can't affect them.
 function updateCooldown() {
-  if (!ui.cooldown) return; // older index.html without the ring
-  const status = state.match.status, visible = status === 'countdown' || status === 'match';
-  setClass(ui.cooldown, 'hidden', !visible);
-  if (!visible) return;
-  const remaining = cooldownRemaining();
-  setVar(ui.cooldown, '--p', String(Math.round(clamp(1 - remaining / CONFIG.fireCooldownMs, 0, 1) * 100)));
-  setClass(ui.cooldown, 'ready', remaining <= 0);
-  setText(ui.cooldownLabel, remaining > 0 ? (remaining / 1000).toFixed(1) : 'READY');
+  const status = state.match.status, show = (status === 'countdown' || status === 'match') && !!role, own = show ? ownCar() : null;
+  const vehicle = own ? vehicleOf(own) : null, now = Date.now();
+  const fireUntil = role === 'guest' ? guestCooldownUntil : (own?.cooldownUntil || 0);
+  paintRing(ui.cooldown, ui.cooldownLabel, { visible: show, totalMs: vehicle?.fireCooldownMs || 1, remainingMs: Math.max(0, fireUntil - now), readyText: 'READY' });
+  const boost = vehicle?.boost, jump = vehicle?.jump;
+  paintRing(ui.boostRing, ui.boostLabel, { visible: !!boost, totalMs: boost?.cooldownMs || 1, remainingMs: Math.max(0, (own?.boostReadyAt || 0) - now), readyText: 'SHIFT',
+    activeMs: Math.max(0, (own?.boostUntil || 0) - now), activeTotalMs: boost?.durationMs || 1, activeText: 'BOOST' });
+  paintRing(ui.jumpRing, ui.jumpLabel, { visible: !!jump, totalMs: jump?.cooldownMs || 1, remainingMs: Math.max(0, (own?.jumpReadyAt || 0) - now), readyText: 'F',
+    activeMs: jump && own?.jumpStartedAt ? Math.max(0, own.jumpStartedAt + jump.durationMs - now) : 0, activeTotalMs: jump?.durationMs || 1, activeText: 'AIR' });
+  if (ui.hintBoost) setClass(ui.hintBoost, 'hidden', !boost); if (ui.hintJump) setClass(ui.hintJump, 'hidden', !jump);
 }
 function setConnection(text) { if (ui.connection.textContent !== text) ui.connection.textContent = text; }
 function updateHud() {
   const p1 = state.cars.p1, p2 = state.cars.p2; if (!p1 || !p2) return;
   setText(ui.p1Name, roomMeta?.hostName || 'PLAYER 1'); setText(ui.p2Name, roomMeta?.guestName || 'WAITING…');
-  setStyle(ui.p1Health, 'width', `${p1.health}%`); setStyle(ui.p2Health, 'width', `${p2.health}%`);
-  setStyle(ui.p1Health, 'background', healthColor(p1.health)); setStyle(ui.p2Health, 'background', healthColor(p2.health));
+  const p1Percent = healthPercent(p1), p2Percent = healthPercent(p2); // bars are relative to each vehicle's own maximum
+  setStyle(ui.p1Health, 'width', `${p1Percent}%`); setStyle(ui.p2Health, 'width', `${p2Percent}%`);
+  setStyle(ui.p1Health, 'background', healthColor(p1Percent)); setStyle(ui.p2Health, 'background', healthColor(p2Percent));
   setText(ui.p1HealthText, `${p1.health} HP`); setText(ui.p2HealthText, `${p2.health} HP`);
   const localCar = state.cars[role === 'guest' ? 'p2' : 'p1']; setText(ui.speed, Math.round(Math.abs(localCar?.speed || 0) * 10));
   const labels = { waiting: 'WAITING FOR RIVAL', countdown: 'COUNTDOWN', match: 'LIVE MATCH', finished: 'MATCH COMPLETE' };
@@ -1037,12 +1264,17 @@ function updateResult() {
   ui.result.classList.remove('hidden'); setText(ui.resultTitle, won ? 'WINNER!' : 'DEFEATED'); setText(ui.resultMessage, won ? 'The arena is yours.' : `${winner === 'p1' ? roomMeta?.hostName || 'Player 1' : roomMeta?.guestName || 'Player 2'} takes this round.`);
 }
 function hideResult() { ui.result.classList.add('hidden'); if (ui.resultStats) setText(ui.resultStats, ''); }
+// ============================================================================
+// 17 · MAIN LOOP
+// Runs every frame: simulate -> send -> draw.
+// ============================================================================
 function fitRenderer() { const box = gameCanvas.getBoundingClientRect(); if (box.width && box.height) { camera.aspect = box.width / box.height; camera.updateProjectionMatrix(); renderer.setSize(box.width, box.height, false); } }
 function gameLoop(now) {
   requestAnimationFrame(gameLoop); // scheduled first so one bad frame can never freeze the game
   const dt = Math.min(.04, (now - lastFrame) / 1000); lastFrame = now;
   if (!role) return; // in the menu there is nothing to simulate or draw
   refreshRemoteDisplay();
+  if (state.match.status !== 'match') clearActions(); // a Shift/F press during the countdown must not fire at 'GO!'
   const wallClock = Date.now();
   if (role === 'host') {
     // Gameplay timestamps (countdown, cooldowns, projectile lifetime) use the
@@ -1058,14 +1290,19 @@ function gameLoop(now) {
     const car = state.cars[key]; if (!car) continue;
     ensureCarModel(key, car);
     const pose = displayPose(key), model = carModels[key];
-    model.position.set(pose.x, 0, pose.z); model.rotation.y = pose.angle;
+    model.position.set(pose.x, pose.y || 0, pose.z); model.rotation.y = pose.angle;
+    const flame = model.userData.flame; // boosting is recognised by speed, so the rival's boost shows on your screen too
+    if (flame) { const boosting = pose.speed > vehicleOf(car).topSpeed * 1.15; flame.visible = boosting; if (boosting) flame.scale.y = .8 + Math.random() * .4; }
   }
   syncProjectileModels(dt); followLocalCar(dt); updateHud(); renderer.render(scene, camera);
 }
 
-// ----- Events --------------------------------------------------------------
-$('#previous-car').addEventListener('click', () => { selectedCarIndex = (selectedCarIndex - 1 + CARS.length) % CARS.length; updateCarPicker(); });
-$('#next-car').addEventListener('click', () => { selectedCarIndex = (selectedCarIndex + 1) % CARS.length; updateCarPicker(); });
+// ============================================================================
+// 18 · INPUT, EVENTS AND STARTUP
+// Keyboard, mouse, buttons, and the code that runs once when the page loads.
+// ============================================================================
+$('#previous-car').addEventListener('click', () => { selectedCarIndex = (selectedCarIndex - 1 + VEHICLES.length) % VEHICLES.length; updateCarPicker(); });
+$('#next-car').addEventListener('click', () => { selectedCarIndex = (selectedCarIndex + 1) % VEHICLES.length; updateCarPicker(); });
 $('#select-car').addEventListener('click', updateCarPicker);
 $('#host-button').addEventListener('click', hostRoom);
 $('#open-join').addEventListener('click', () => { if (validatePlayer(ui.menuStatus)) showJoin(); });
@@ -1087,19 +1324,19 @@ function isTyping(event) {
   return !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 }
 window.addEventListener('keydown', event => {
+  if (isTyping(event) || !gameScreenActive()) return;
   const key = String(event.key || '').toLowerCase();
-  if (!DRIVE_KEYS.includes(key) || isTyping(event) || !gameScreenActive()) return;
-  event.preventDefault(); keys[key] = true;
+  if (DRIVE_KEYS.includes(key)) { event.preventDefault(); keys[key] = true; }
+  else if (key === 'shift' && !event.repeat) pendingActions.boost = true;                 // Left Shift: boost
+  else if (key === 'f' && !event.repeat) { event.preventDefault(); pendingActions.jump = true; } // F: jump
 });
 window.addEventListener('keyup', event => { const key = String(event.key || '').toLowerCase(); if (DRIVE_KEYS.includes(key)) keys[key] = false; }); // always release, so a key can never stay stuck
 window.addEventListener('mousedown', event => { if (event.button === 2 && gameScreenActive()) { event.preventDefault(); fireHeld = true; } });
 window.addEventListener('mouseup', event => { if (event.button === 2) { if (gameScreenActive()) event.preventDefault(); fireHeld = false; } });
-window.addEventListener('blur', () => { for (const key of Object.keys(keys)) keys[key] = false; fireHeld = false; });
+window.addEventListener('blur', () => { for (const key of Object.keys(keys)) keys[key] = false; fireHeld = false; clearActions(); });
 window.addEventListener('contextmenu', event => { if (!ui.game.classList.contains('hidden')) event.preventDefault(); });
 window.addEventListener('resize', fitRenderer); document.addEventListener('fullscreenchange', fitRenderer);
 
-const DEFAULT_DATABASE_URL = 'https://database-speed-test-397bf-default-rtdb.asia-southeast1.firebasedatabase.app';
-const OLD_DEFAULT_URLS = ['https://game-test-db8dd-default-rtdb.firebaseio.com']; // browsers that saved these switch to the new default
 const savedDatabaseUrl = storageGet(URL_KEY);
 const keepSavedUrl = savedDatabaseUrl && !savedDatabaseUrl.includes('your-project-default') && !OLD_DEFAULT_URLS.includes(savedDatabaseUrl.replace(/\/$/, ''));
 ui.firebase.value = keepSavedUrl ? savedDatabaseUrl : DEFAULT_DATABASE_URL;
@@ -1112,5 +1349,6 @@ ui.firebase.addEventListener('change', () => { refreshMyStats(); scheduleNameHin
 $('#open-leaderboard')?.addEventListener('click', openLeaderboard);
 $('#back-from-leaderboard')?.addEventListener('click', showMenu);
 $('#refresh-leaderboard')?.addEventListener('click', loadLeaderboard);
+const savedVehicle = VEHICLES.findIndex(vehicle => vehicle.id === storageGet(VEHICLE_KEY)); if (savedVehicle >= 0) selectedCarIndex = savedVehicle;
 updateCarPicker(); requestAnimationFrame(gameLoop);
 refreshMyStats(); scheduleNameHint(0);
