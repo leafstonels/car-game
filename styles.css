@@ -21,3 +21,21 @@ button,input { font:inherit; } button { touch-action:manipulation; }
 .cooldown.ready span { color:#9dffa0; }
 @keyframes cooldown-ready { 0% { transform:scale(1.18); box-shadow:0 0 0 6px rgba(126,226,107,.55),3px 3px 0 var(--ink); } 100% { transform:scale(1); box-shadow:0 0 0 0 rgba(126,226,107,0),3px 3px 0 var(--ink); } }
 @media(max-width:620px) { .cooldown { left:9px; bottom:9px; width:58px; height:58px; }.cooldown::before { inset:7px; }.cooldown span { font-size:.52rem; } }
+
+/* Unique-name hint, personal record, leaderboard */
+.name-hint { min-height:1.1em; margin:6px 0 0; font-size:.68rem; font-weight:800; letter-spacing:.08em; color:var(--muted); }
+.name-hint.ok { color:#2f8f46; } .name-hint.bad { color:#c23a3a; }
+.my-stats { margin:2px 0 0; font-size:.64rem; font-weight:800; letter-spacing:.08em; color:#586271; }
+.my-stats:empty { display:none; }
+.leaderboard-link { display:block; margin:14px auto 0; padding:9px 20px; border:2px solid var(--ink); border-radius:99px; background:#fff0a8; color:var(--ink); cursor:pointer; font-size:.72rem; font-weight:800; letter-spacing:.07em; transition:transform .12s,box-shadow .12s; }
+.leaderboard-link:hover { transform:translate(-2px,-2px); box-shadow:3px 3px 0 var(--ink); }
+.leaderboard-list { min-height:120px; margin-top:10px; overflow-x:auto; border:1px solid #d4ccbc; border-radius:9px; background:#fff; text-align:left; }
+.lb-row { display:grid; grid-template-columns:42px minmax(90px,1fr) 62px 82px 62px; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid #eee7d9; font-size:.82rem; font-weight:700; }
+.lb-row:last-child { border:0; }
+.lb-head { background:#f5f0e4; color:var(--muted); font-size:.62rem; font-weight:800; letter-spacing:.1em; }
+.lb-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lb-rank { font-weight:900; } .rank-1 { color:#d9a400; } .rank-2 { color:#8a96a3; } .rank-3 { color:#b5651d; }
+.lb-me { background:#fff6c9; }
+.result-panel .result-stats { margin:-8px 0 16px; min-height:1em; color:var(--yellow); font-size:.7rem; font-weight:800; letter-spacing:.1em; }
+#leaderboard-screen { padding-top:44px; }
+@media(max-width:620px) { .lb-row { grid-template-columns:28px minmax(60px,1fr) 42px 68px 54px; gap:4px; padding:9px 8px; font-size:.72rem; }.lb-head { font-size:.54rem; letter-spacing:0; } }
