@@ -14,13 +14,13 @@ button,input { font:inherit; } button { touch-action:manipulation; }
 @media(max-width:620px) { .app-shell { padding-top:28px; }.menu-panel,.join-screen { padding:17px; }.car-picker { grid-template-columns:36px 1fr 36px; }.arrow-button { width:33px; height:42px; }.hud-top { grid-template-columns:1fr auto 1fr; gap:6px; }.player-line { gap:4px; font-size:.62rem; }.player-line strong { max-width:65px; }.room-badge { min-width:76px; }.room-badge strong { font-size:.78rem; }.room-badge small { font-size:.48rem; }.hud-bottom { gap:7px; flex-wrap:wrap; }.hud-bottom > :nth-child(2) { order:4; flex-basis:100%; }.canvas-wrap { box-shadow:4px 4px 0 var(--ink); }.join-screen { margin:30px auto; }.menu-help { gap:8px; }.room-row { grid-template-columns:1fr auto; }.room-row small { grid-column:1; }.room-row button { grid-column:2; grid-row:1 / span 2; } }
 
 /* Weapon cooldown ring (bottom-left of the arena): fills while reloading, glows green when ready to fire */
-.cooldown { --ring:var(--yellow); position:absolute; left:16px; bottom:16px; z-index:2; display:grid; place-items:center; width:76px; height:76px; border:3px solid var(--ink); border-radius:50%; background:conic-gradient(var(--ring) calc(var(--p,0) * 1%),rgba(16,21,31,.6) 0) border-box; box-shadow:3px 3px 0 var(--ink); pointer-events:none; }
+.cooldown { --ring:var(--yellow); position:relative; display:grid; place-items:center; width:76px; height:76px; border:3px solid var(--ink); border-radius:50%; background:conic-gradient(var(--ring) calc(var(--p,0) * 1%),rgba(16,21,31,.6) 0) border-box; box-shadow:3px 3px 0 var(--ink); pointer-events:none; }
 .cooldown::before { content:""; position:absolute; inset:9px; border-radius:50%; background:rgba(16,21,31,.9); }
 .cooldown span { position:relative; color:var(--cream); font-size:.64rem; font-weight:800; letter-spacing:.06em; text-align:center; }
 .cooldown.ready { --ring:#7ee26b; animation:cooldown-ready .4s ease-out; }
 .cooldown.ready span { color:#9dffa0; }
 @keyframes cooldown-ready { 0% { transform:scale(1.18); box-shadow:0 0 0 6px rgba(126,226,107,.55),3px 3px 0 var(--ink); } 100% { transform:scale(1); box-shadow:0 0 0 0 rgba(126,226,107,0),3px 3px 0 var(--ink); } }
-@media(max-width:620px) { .cooldown { left:9px; bottom:9px; width:58px; height:58px; }.cooldown::before { inset:7px; }.cooldown span { font-size:.52rem; } }
+@media(max-width:620px) { .hud-rings { left:9px; bottom:24px; gap:12px; }.cooldown { width:54px; height:54px; }.cooldown.small { width:44px; height:44px; }.cooldown::before { inset:6px; }.cooldown span { font-size:.5rem; } }
 
 /* Unique-name hint, personal record, leaderboard */
 .name-hint { min-height:1.1em; margin:6px 0 0; font-size:.68rem; font-weight:800; letter-spacing:.08em; color:var(--muted); }
@@ -39,3 +39,21 @@ button,input { font:inherit; } button { touch-action:manipulation; }
 .result-panel .result-stats { margin:-8px 0 16px; min-height:1em; color:var(--yellow); font-size:.7rem; font-weight:800; letter-spacing:.1em; }
 #leaderboard-screen { padding-top:44px; }
 @media(max-width:620px) { .lb-row { grid-template-columns:28px minmax(60px,1fr) 42px 68px 54px; gap:4px; padding:9px 8px; font-size:.72rem; }.lb-head { font-size:.54rem; letter-spacing:0; } }
+
+/* Ability rings: fire (big) + boost + jump (small), bottom-left of the arena */
+.hud-rings { position:absolute; left:16px; bottom:28px; z-index:2; display:flex; align-items:flex-end; gap:18px; pointer-events:none; }
+.cooldown.small { width:60px; height:60px; }
+.cooldown.small::before { inset:7px; }
+.cooldown.small span { font-size:.56rem; }
+.cooldown::after { content:attr(data-name); position:absolute; top:100%; left:50%; margin-top:5px; transform:translateX(-50%); color:#fff; font-size:.52rem; font-weight:800; letter-spacing:.1em; text-shadow:0 1px 2px #000,0 0 3px #000; }
+.cooldown.active { --ring:#ff9a2e; }
+.cooldown.active span { color:#ffc27a; }
+#hint-boost, #hint-jump { margin-left:6px; }
+
+/* Vehicle picker: stat bars (bar length is relative to the best vehicle in that stat) and abilities */
+.car-stats { max-width:330px; margin:10px auto 0; text-align:left; }
+.stat-row { display:grid; grid-template-columns:74px 1fr 94px; align-items:center; gap:8px; margin:5px 0; font-size:.6rem; font-weight:800; letter-spacing:.08em; color:#586271; }
+.stat-row i { position:relative; display:block; height:8px; overflow:hidden; border:2px solid var(--ink); border-radius:99px; background:#e3ddd1; }
+.stat-row i::after { content:""; position:absolute; inset:0 auto 0 0; width:calc(var(--v,0) * 100%); background:var(--blue); transition:width .25s ease; }
+.stat-row b { color:var(--ink); text-align:right; font-weight:800; }
+.car-abilities { white-space:pre-line; min-height:1.2em; margin:8px 0 0; color:#c14d4d; font-size:.62rem; font-weight:800; letter-spacing:.08em; }
