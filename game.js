@@ -54,7 +54,7 @@
 // Firebase Web API key: needed for unique driver names and the leaderboard (public by design - it only
 // identifies your project; the database rules are what protect the data).
 // Find it in Firebase console -> Project settings -> General -> "Web API key". Leave '' to play without them.
-const FIREBASE_API_KEY = '';
+const FIREBASE_API_KEY = 'AIzaSyCDKjVC0V8l3yd3Lpgl97OCSzjeCv9WfFE';
 
 // The database new players connect to by default (they can still change it under Network Settings in the menu).
 const DEFAULT_DATABASE_URL = 'https://database-speed-test-397bf-default-rtdb.asia-southeast1.firebasedatabase.app';
