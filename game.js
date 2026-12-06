@@ -33,6 +33,11 @@ const CONFIG = Object.freeze({
   arena: { halfWidth: 36, halfDepth: 21 },
 });
 
+// Firebase Web API key: needed for unique driver names and the leaderboard (public by design - it only
+// identifies your project; the database rules are what protect the data).
+// Find it in Firebase console -> Project settings -> General -> "Web API key". Leave '' to play without them.
+const FIREBASE_API_KEY = 'AIzaSyCDKjVC0V8l3yd3Lpgl97OCSzjeCv9WfFE';
+
 const CARS = Object.freeze([
   { id: 'roadster', name: 'RUMBLE ROADSTER', description: 'Balanced speed, handling, and armor.', color: '#38a6d8', accent: '#c9efff', maxSpeed: 25, acceleration: 20 },
 ]);
@@ -46,7 +51,9 @@ const ui = {
   roomDisplay: $('#room-display'), matchStatus: $('#match-status'), connection: $('#connection-status'),
   p1Name: $('#p1-name'), p2Name: $('#p2-name'), p1Health: $('#p1-health'), p2Health: $('#p2-health'),
   p1HealthText: $('#p1-health-text'), p2HealthText: $('#p2-health-text'), speed: $('#speed'),
-  countdown: $('#countdown'), cooldown: $('#cooldown'), cooldownLabel: $('#cooldown-label'), result: $('#result-panel'), resultTitle: $('#result-title'), resultMessage: $('#result-message'),
+  countdown: $('#countdown'), cooldown: $('#cooldown'), cooldownLabel: $('#cooldown-label'), result: $('#result-panel'),
+  leaderboardScreen: $('#leaderboard-screen'), leaderboardList: $('#leaderboard-list'), leaderboardStatus: $('#leaderboard-status'),
+  nameHint: $('#name-hint'), myStats: $('#my-stats'), resultStats: $('#result-stats'), resultTitle: $('#result-title'), resultMessage: $('#result-message'),
 };
 
 // ----- Netcode helpers -----------------------------------------------------
@@ -220,7 +227,8 @@ function storageSet(key, value) { try { localStorage.setItem(key, value); } catc
 const NAME_KEY = 'road-rumble-driver-name';
 const URL_KEY = 'road-rumble-database-url';
 function saveDriverName(name) { if (name.length >= 2) storageSet(NAME_KEY, name); }
-function cleanName(value) { return value.replace(/[^a-zA-Z0-9 _-]/g, '').trim().slice(0, 16); }
+// Letters, numbers, _ and - only (spaces become _). Names are unique case-insensitively, so "Joe" and "joe" are the same driver.
+function cleanName(value) { return String(value || '').trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_-]/g, '').replace(/^[_-]+/, '').slice(0, 16); }
 function cleanCode(value) { return value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); }
 function normalizeUrl(value) { return value.trim().replace(/\/$/, ''); }
 function randomId(prefix = 'id') { return `${prefix}-${Math.random().toString(36).slice(2, 10)}`; }
@@ -354,7 +362,8 @@ function validatePlayer(target) {
   return name;
 }
 function releaseControls() { for (const key of Object.keys(keys)) keys[key] = false; fireHeld = false; }
-function showMenu() { releaseControls(); ui.join.classList.add('hidden'); ui.game.classList.add('hidden'); ui.menu.classList.remove('hidden'); }
+function showLeaderboard() { ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.leaderboardScreen?.classList.remove('hidden'); }
+function showMenu() { releaseControls(); ui.leaderboardScreen?.classList.add('hidden'); refreshMyStats(); ui.join.classList.add('hidden'); ui.game.classList.add('hidden'); ui.menu.classList.remove('hidden'); }
 function showJoin() { ui.menu.classList.add('hidden'); ui.join.classList.remove('hidden'); }
 function showGame() { releaseControls(); ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.game.classList.remove('hidden'); ui.roomDisplay.textContent = room; fitRenderer(); }
 function updateRoomList() {
@@ -380,9 +389,211 @@ async function refreshRooms() {
   } catch { setJoinStatus('Could not load rooms. Check your Firebase URL and rules.'); }
 }
 
+// ----- Accounts, unique driver names and the leaderboard ----------------------
+// Every browser signs in anonymously with Firebase Authentication (REST), which gives it a stable user id.
+//  - A driver name is claimed at  usernames/<lowercase name>  and can belong to one user id only.
+//  - Each player's record lives at  leaderboard/<user id>  (wins + matches played).
+// The database rules enforce both. With no FIREBASE_API_KEY set, none of this is active and the game
+// plays as before (no unique names, no leaderboard).
+const RANKED = !!FIREBASE_API_KEY;
+const AUTH_KEY = 'road-rumble-auth', CLAIM_KEY = 'road-rumble-claimed-name';
+let authState = loadAuth(), authPromise = null;
+let claimedName = storageGet(CLAIM_KEY) || '';
+let identityBusy = false, myStats = null, recordedMatch = '', hintTimer = 0, hintSeq = 0;
+
+function nameKey(name) { return name.toLowerCase(); }
+function dbBase() { return normalizeUrl(ui.firebase.value); }
+function dbBaseValid() { return /^https:\/\/.+\.(firebaseio\.com|firebasedatabase\.app)$/.test(dbBase()); }
+function rankedUrl(path, token = '', query = '') {
+  const params = [token ? `auth=${encodeURIComponent(token)}` : '', query].filter(Boolean).join('&');
+  return `${dbBase()}/road-rumble/${path}.json${params ? `?${params}` : ''}`;
+}
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
+const isDenied = (response, body) => response.status === 401 && /permission denied/i.test(String(body?.error || ''));
+
+// --- sign-in -------------------------------------------------------------
+function loadAuth() {
+  try {
+    const saved = JSON.parse(storageGet(AUTH_KEY) || 'null');
+    if (saved?.uid && saved?.refreshToken) return { uid: saved.uid, refreshToken: saved.refreshToken, idToken: '', expiresAt: 0 };
+  } catch { /* corrupt entry: start fresh */ }
+  return { uid: '', refreshToken: '', idToken: '', expiresAt: 0 };
+}
+function setAuth(uid, idToken, refreshToken, expiresInSeconds) {
+  authState = { uid, idToken, refreshToken, expiresAt: Date.now() + expiresInSeconds * 1000 };
+  storageSet(AUTH_KEY, JSON.stringify({ uid, refreshToken })); // the refresh token is what keeps the same identity after a reload
+}
+function ensureAuth() {
+  if (!RANKED) return Promise.reject(new Error('no Firebase API key set in game.js'));
+  if (authState.idToken && Date.now() < authState.expiresAt - 60000) return Promise.resolve(authState);
+  authPromise ||= (async () => {
+    try {
+      if (authState.refreshToken) {
+        const refreshed = await fetch(`https://securetoken.googleapis.com/v1/token?key=${FIREBASE_API_KEY}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(authState.refreshToken)}`,
+        });
+        if (refreshed.ok) { const data = await refreshed.json(); setAuth(data.user_id, data.id_token, data.refresh_token, Number(data.expires_in) || 3600); return authState; }
+        // Only a 400 means "this account no longer exists". Anything else (outage, rate limit) must NOT create a new identity.
+        if (refreshed.status !== 400) throw new Error(`sign-in service unavailable (${refreshed.status})`);
+      }
+      const created = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${FIREBASE_API_KEY}`, {
+        method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ returnSecureToken: true }),
+      });
+      const data = await created.json().catch(() => ({}));
+      if (!created.ok) throw new Error(data.error?.message || `sign-in failed (${created.status})`);
+      setAuth(data.localId, data.idToken, data.refreshToken, Number(data.expiresIn) || 3600);
+      return authState;
+    } finally { authPromise = null; }
+  })();
+  return authPromise;
+}
+
+// --- unique names --------------------------------------------------------
+// Returns 'ok' or 'taken'. The database decides atomically, so two players can never both get the same name.
+async function claimDriverName(name) {
+  const auth = await ensureAuth();
+  if (claimedName === name) return 'ok';
+  const response = await fetch(rankedUrl(`usernames/${encodeURIComponent(nameKey(name))}`, auth.idToken), { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ uid: auth.uid, name }) });
+  const body = await response.json().catch(() => null);
+  if (isDenied(response, body)) return 'taken';
+  if (!response.ok) throw new Error(body?.error || `claim failed (${response.status})`);
+  const previous = claimedName; claimedName = name; storageSet(CLAIM_KEY, name);
+  if (previous && nameKey(previous) !== nameKey(name)) { // renamed: free the old name for others
+    fetch(rankedUrl(`usernames/${encodeURIComponent(nameKey(previous))}`, auth.idToken), { method: 'DELETE' }).catch(() => {});
+  }
+  syncLeaderboardName(auth, name);
+  return 'ok';
+}
+async function syncLeaderboardName(auth, name) { // keep an existing leaderboard entry showing the current name
+  try {
+    const url = rankedUrl(`leaderboard/${auth.uid}`, auth.idToken);
+    const entry = await (await fetch(url)).json();
+    if (entry && entry.name !== name) await fetch(url, { method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify({ name }) });
+    refreshMyStats();
+  } catch { /* best effort */ }
+}
+// Used by HOST and JOIN: checks the format, then claims the name. Returns the name, or null (with the reason shown).
+async function ensureDriver(target) {
+  const name = cleanName(ui.username.value); ui.username.value = name;
+  if (name.length < 2) { target.textContent = 'Enter a driver name with at least two characters.'; return null; }
+  saveDriverName(name);
+  if (!RANKED) return name;
+  if (identityBusy) return null;
+  identityBusy = true;
+  try {
+    target.textContent = 'Checking your driver name…';
+    if ((await claimDriverName(name)) === 'taken') { target.textContent = `“${name}” is already taken by another driver. Pick a different name.`; scheduleNameHint(0); return null; }
+    return name;
+  } catch (error) {
+    target.textContent = `Could not verify your driver name (${error.message}). Check the API key, Anonymous sign-in and database rules.`;
+    return null;
+  } finally { identityBusy = false; }
+}
+// Live "available / taken" hint under the name field.
+function scheduleNameHint(delay = 450) {
+  clearTimeout(hintTimer);
+  if (!RANKED || !ui.nameHint) return;
+  const name = cleanName(ui.username.value);
+  if (name.length < 2 || !dbBaseValid()) { showNameHint('', ''); return; }
+  hintTimer = setTimeout(() => checkNameHint(name), delay);
+}
+function showNameHint(text, tone) { if (ui.nameHint) { ui.nameHint.textContent = text; ui.nameHint.className = `name-hint ${tone}`.trim(); } }
+async function checkNameHint(name) {
+  const sequence = ++hintSeq;
+  try {
+    const response = await fetch(rankedUrl(`usernames/${encodeURIComponent(nameKey(name))}`));
+    const entry = await response.json();
+    if (sequence !== hintSeq) return; // a newer keystroke superseded this check
+    if (!response.ok) { showNameHint('', ''); return; }
+    if (!entry) showNameHint('✓ AVAILABLE', 'ok');
+    else if (entry.uid && entry.uid === authState.uid) showNameHint('✓ THIS IS YOUR NAME', 'ok');
+    else showNameHint('✗ TAKEN — CHOOSE ANOTHER', 'bad');
+  } catch { if (sequence === hintSeq) showNameHint('', ''); }
+}
+
+// --- leaderboard ---------------------------------------------------------
+const winRate = entry => entry.played ? Math.round(entry.wins / entry.played * 100) : 0;
+function statsText(stats) { return stats ? `YOUR RECORD · ${stats.wins} WIN${stats.wins === 1 ? '' : 'S'} · ${stats.played} MATCH${stats.played === 1 ? '' : 'ES'} · ${winRate(stats)}%` : ''; }
+function renderMyStats() { if (ui.myStats) ui.myStats.textContent = statsText(myStats); }
+async function refreshMyStats() {
+  if (!RANKED || !authState.uid || !dbBaseValid()) return;
+  try {
+    const response = await fetch(rankedUrl(`leaderboard/${authState.uid}`));
+    if (!response.ok) return;
+    const entry = await response.json();
+    myStats = entry ? { wins: Number(entry.wins) || 0, played: Number(entry.played) || 0 } : null;
+    renderMyStats();
+  } catch { /* offline: keep what is shown */ }
+}
+// Top 10 by wins (fewer matches played breaks ties, then name). Firebase returns filtered data unordered, so sort here.
+async function fetchLeaderboard() {
+  const response = await fetch(rankedUrl('leaderboard', '', 'orderBy=%22wins%22&limitToLast=10'));
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`);
+  return Object.entries(data || {})
+    .map(([uid, value]) => ({ uid, name: String(value?.name || '?'), wins: Number(value?.wins) || 0, played: Number(value?.played) || 0 }))
+    .sort((a, b) => b.wins - a.wins || a.played - b.played || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+}
+function leaderboardMessage(text) {
+  if (!ui.leaderboardList) return;
+  ui.leaderboardList.textContent = '';
+  const note = document.createElement('p'); note.className = 'empty-rooms'; note.textContent = text; ui.leaderboardList.append(note);
+}
+function renderLeaderboard(rows) {
+  if (!rows.length) { leaderboardMessage('No results yet. Win a match to claim the top spot!'); return; }
+  const list = ui.leaderboardList; list.textContent = '';
+  const cell = (row, text, className = '') => { const span = document.createElement('span'); span.textContent = text; if (className) span.className = className; row.append(span); };
+  const head = document.createElement('div'); head.className = 'lb-row lb-head';
+  ['#', 'DRIVER', 'WINS', 'MATCHES', 'WIN %'].forEach(label => cell(head, label)); list.append(head);
+  rows.forEach((entry, index) => {
+    const row = document.createElement('div'); row.className = `lb-row${entry.uid === authState.uid ? ' lb-me' : ''}`;
+    cell(row, String(index + 1), `lb-rank rank-${index + 1}`); cell(row, entry.name, 'lb-name');
+    cell(row, String(entry.wins)); cell(row, String(entry.played)); cell(row, `${winRate(entry)}%`);
+    list.append(row);
+  });
+}
+async function loadLeaderboard() {
+  if (!ui.leaderboardList) return;
+  if (!RANKED) { leaderboardMessage('The leaderboard is not set up yet. Add your Firebase Web API key to game.js.'); return; }
+  if (!dbBaseValid()) { leaderboardMessage('Enter a valid Firebase Realtime Database URL in Network Settings.'); return; }
+  ui.leaderboardStatus.textContent = 'Loading…';
+  try {
+    renderLeaderboard(await fetchLeaderboard());
+    await refreshMyStats(); ui.leaderboardStatus.textContent = statsText(myStats);
+  } catch (error) { leaderboardMessage(`Could not load the leaderboard (${error.message}).`); ui.leaderboardStatus.textContent = ''; }
+}
+// Both players record their own result when a match ends (once per match). The database rules only let a
+// player change their own entry and only by +1 at a time. Note: results are still reported by the players' own
+// browsers, so this is honour-system for friends, not tamper-proof (that would need server-side code).
+async function recordResult(won) {
+  if (!RANKED || !claimedName) return;
+  const auth = await ensureAuth(), url = rankedUrl(`leaderboard/${auth.uid}`, auth.idToken);
+  const read = await fetch(url);
+  if (!read.ok) throw new Error(`read failed (${read.status})`);
+  const current = await read.json();
+  const wins = (Number(current?.wins) || 0) + (won ? 1 : 0), played = (Number(current?.played) || 0) + 1;
+  const write = await fetch(url, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ name: claimedName, wins, played }) });
+  if (!write.ok) throw new Error(`write failed (${write.status})`);
+  myStats = { wins, played }; renderMyStats();
+  if (ui.resultStats) setText(ui.resultStats, `RANKED · ${won ? '+1 WIN · ' : ''}${wins} WIN${wins === 1 ? '' : 'S'} TOTAL`);
+}
+function checkMatchResult() {
+  if (!RANKED || !room || state.match.status !== 'finished') return;
+  const id = `${room}:${state.match.round}`;
+  if (recordedMatch === id) return;
+  recordedMatch = id;
+  recordResult(state.match.winner === ownPlayerKey()).catch(error => {
+    console.warn('Result not recorded:', error);
+    if (ui.resultStats) setText(ui.resultStats, 'RESULT NOT RECORDED');
+  });
+}
+function openLeaderboard() { showLeaderboard(); loadLeaderboard(); }
+
 // ----- Multiplayer room lifecycle ----------------------------------------
 async function hostRoom() {
-  const name = validatePlayer(ui.menuStatus); if (!name || !databaseReady(ui.menuStatus)) return;
+  if (!databaseReady(ui.menuStatus)) return;
+  const name = await ensureDriver(ui.menuStatus); if (!name) return;
   role = 'host'; room = randomRoom(); roomMeta = { hostName: name, hostVehicle: selectedCar().id, guestName: '', guestVehicle: '', public: true, status: 'waiting', createdAt: Date.now(), hostSeenAt: Date.now() }; state = createRoundState('waiting');
   remoteInput = blankInput(); remoteTrack.reset(); lastP2ShotSeq = 0; p2LastShotAt = 0;
   setMenuStatus('Creating your public room…');
@@ -392,9 +603,10 @@ async function hostRoom() {
   } catch { setMenuStatus('Could not reach Firebase. Check the database URL and rules.'); role = null; }
 }
 async function joinRoom() {
-  const name = validatePlayer(ui.joinStatus); if (!name || !databaseReady(ui.joinStatus)) return;
+  if (!databaseReady(ui.joinStatus)) return;
   room = cleanCode(ui.roomCode.value); ui.roomCode.value = room;
   if (room.length < 4) { setJoinStatus('Enter the host’s room code.'); return; }
+  const name = await ensureDriver(ui.joinStatus); if (!name) { room = ''; return; }
   role = 'guest'; guestPrediction = null; hostClockOffset = 0; hostClockKnown = false; setJoinStatus('Joining the room…');
   guestShots = []; guestShotSeq = 0; guestCooldownUntil = 0; lastGuestShot = null; remoteTrack.reset();
   try {
@@ -804,7 +1016,7 @@ function updateHud() {
   if (state.match.status === 'match' && performance.now() - lastNetworkError > 3000) {
     setConnection(`LIVE — HOLD RMB TO FIRE${netMs ? ` · NET ${Math.round(netMs / 5) * 5} MS` : ''}`);
   }
-  updateCountdown(); updateCooldown(); updateResult();
+  updateCountdown(); updateCooldown(); updateResult(); checkMatchResult();
 }
 // Numbers count down on the host's clock; "GO!" flashes the moment play actually begins on THIS screen.
 // (It used to be driven by the clock alone, so the host skipped it and a guest with a fast clock saw it early.)
@@ -824,7 +1036,7 @@ function updateResult() {
   const local = ownPlayerKey(), winner = state.match.winner, won = local === winner;
   ui.result.classList.remove('hidden'); setText(ui.resultTitle, won ? 'WINNER!' : 'DEFEATED'); setText(ui.resultMessage, won ? 'The arena is yours.' : `${winner === 'p1' ? roomMeta?.hostName || 'Player 1' : roomMeta?.guestName || 'Player 2'} takes this round.`);
 }
-function hideResult() { ui.result.classList.add('hidden'); }
+function hideResult() { ui.result.classList.add('hidden'); if (ui.resultStats) setText(ui.resultStats, ''); }
 function fitRenderer() { const box = gameCanvas.getBoundingClientRect(); if (box.width && box.height) { camera.aspect = box.width / box.height; camera.updateProjectionMatrix(); renderer.setSize(box.width, box.height, false); } }
 function gameLoop(now) {
   requestAnimationFrame(gameLoop); // scheduled first so one bad frame can never freeze the game
@@ -886,12 +1098,19 @@ window.addEventListener('blur', () => { for (const key of Object.keys(keys)) key
 window.addEventListener('contextmenu', event => { if (!ui.game.classList.contains('hidden')) event.preventDefault(); });
 window.addEventListener('resize', fitRenderer); document.addEventListener('fullscreenchange', fitRenderer);
 
-const DEFAULT_DATABASE_URL = 'https://database-speed-test-397bf-default-rtdb.asia-southeast1.firebasedatabase.app/';
+const DEFAULT_DATABASE_URL = 'https://database-speed-test-397bf-default-rtdb.asia-southeast1.firebasedatabase.app';
+const OLD_DEFAULT_URLS = ['https://game-test-db8dd-default-rtdb.firebaseio.com']; // browsers that saved these switch to the new default
 const savedDatabaseUrl = storageGet(URL_KEY);
-ui.firebase.value = savedDatabaseUrl && !savedDatabaseUrl.includes('your-project-default') ? savedDatabaseUrl : DEFAULT_DATABASE_URL;
+const keepSavedUrl = savedDatabaseUrl && !savedDatabaseUrl.includes('your-project-default') && !OLD_DEFAULT_URLS.includes(savedDatabaseUrl.replace(/\/$/, ''));
+ui.firebase.value = keepSavedUrl ? savedDatabaseUrl : DEFAULT_DATABASE_URL;
 // Remember the driver name: restore it on load, save it as soon as it is typed.
 const savedName = cleanName(storageGet(NAME_KEY) || '');
 if (savedName) ui.username.value = savedName;
-ui.username.addEventListener('input', () => saveDriverName(cleanName(ui.username.value)));
-ui.username.addEventListener('change', () => { const name = cleanName(ui.username.value); ui.username.value = name; saveDriverName(name); });
+ui.username.addEventListener('input', () => { saveDriverName(cleanName(ui.username.value)); scheduleNameHint(); });
+ui.username.addEventListener('change', () => { const name = cleanName(ui.username.value); ui.username.value = name; saveDriverName(name); scheduleNameHint(0); });
+ui.firebase.addEventListener('change', () => { refreshMyStats(); scheduleNameHint(0); });
+$('#open-leaderboard')?.addEventListener('click', openLeaderboard);
+$('#back-from-leaderboard')?.addEventListener('click', showMenu);
+$('#refresh-leaderboard')?.addEventListener('click', loadLeaderboard);
 updateCarPicker(); requestAnimationFrame(gameLoop);
+refreshMyStats(); scheduleNameHint(0);
