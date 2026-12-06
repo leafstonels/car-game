@@ -61,7 +61,7 @@ const VEHICLES = Object.freeze([
     description: 'Slow and heavy. One cannon shell takes half a car’s health.',
     maxHealth: 250,
     damage: 50,
-    fireCooldownMs: 5000,
+    fireCooldownMs: 10000,
     topSpeed: 6.4,
     turnRate: 1.6,
     hitRadius: 3.0,
