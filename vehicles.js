@@ -29,7 +29,8 @@
  *        cooldownMs ......... time until it can be used again (counted from the moment you press it)
  *        height ............. how high it goes at the peak
  *        leapSpeed .......... forward kick, as a multiple of topSpeed
- *        dodgesShots ........ true: shells fly underneath while it is in the air
+ *        dodgesShots ........ true: shells fly underneath while it is in the air. (When the jumper is the
+ *                             guest, the guest's own screen decides whether a shell hit, so timing a jump works.)
  *   model ................... which 3D model to draw: 'car', 'tank' or 'roadster'
  *   paint ................... colours per side (p1 = host, p2 = guest): body + window/turret accent
  *
@@ -61,7 +62,7 @@ const VEHICLES = Object.freeze([
     description: 'Slow and heavy. One cannon shell takes half a car’s health.',
     maxHealth: 250,
     damage: 50,
-    fireCooldownMs: 10000,
+    fireCooldownMs: 5000,
     topSpeed: 6.4,
     turnRate: 1.6,
     hitRadius: 3.0,
