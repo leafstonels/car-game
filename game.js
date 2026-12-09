@@ -15,6 +15,7 @@
  *   What a vehicle looks like (3D shapes) ... section 09
  *   How driving, boost, jump, shooting and damage work ... section 13
  *   Health bars, cooldown rings, countdown, result screen ... section 16
+ *   Hosting, joining, rematch (PLAY AGAIN), leaving the room ... section 11
  *   Keyboard and mouse controls ... section 18
  *
  * HOW THE MULTIPLAYER WORKS
@@ -24,6 +25,10 @@
  *     buffer and smoothed (section 04), so 15-20 updates per second still look fluid.
  *   - The room HOST is the referee: it decides hits, damage, health and the winner,
  *     using the guest's vehicle stats from vehicles.js, never numbers sent by the guest.
+ *   - One exception: a vehicle that can JUMP (the roadster), when it is the guest, judges the host's
+ *     shells itself, from what its own screen shows. The host sees the guest a moment late, so it
+ *     could not tell fairly whether a jump came in time. (See checkIncomingShells in section 13.)
+ *   - PLAY AGAIN needs both players: each press is remembered and the round restarts when both have pressed.
  *   - The host is still trusted. A cheat-proof game would need a real server.
  *
  * SECTIONS
@@ -69,6 +74,7 @@ const CONFIG = Object.freeze({
   // --- combat (health, damage and fire rate belong to each vehicle: see vehicles.js) ---
   projectileSpeed: 42,
   projectileLifetimeMs: 1700,
+  guestJudgeGraceMs: 1800, // extra time the host keeps a shell alive while a jumping guest decides whether it was hit (covers slow connections)
   airborneSafeHeight: 1, // a vehicle higher than this counts as "in the air" (no car collisions, and shells can pass under)
   // --- physics ---
   drag: .14, // share of speed left after one second of coasting (lower = stops faster)
@@ -102,7 +108,8 @@ const ui = {
   boostRing: $('#boost-ring'), boostLabel: $('#boost-label'), jumpRing: $('#jump-ring'), jumpLabel: $('#jump-label'), hintBoost: $('#hint-boost'), hintJump: $('#hint-jump'),
   result: $('#result-panel'),
   leaderboardScreen: $('#leaderboard-screen'), leaderboardList: $('#leaderboard-list'), leaderboardStatus: $('#leaderboard-status'),
-  nameHint: $('#name-hint'), myStats: $('#my-stats'), resultStats: $('#result-stats'), resultTitle: $('#result-title'), resultMessage: $('#result-message'),
+  nameHint: $('#name-hint'), myStats: $('#my-stats'), resultStats: $('#result-stats'), resultRematch: $('#result-rematch'), playAgain: $('#play-again'),
+  leaveButton: $('#leave-button'), notice: $('#game-notice'), resultTitle: $('#result-title'), resultMessage: $('#result-message'),
 };
 
 // ============================================================================
@@ -134,7 +141,7 @@ const r2 = value => Math.round(value * 100) / 100;
 const r3 = value => Math.round(value * 1000) / 1000;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const wrapAngle = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
-function poseOf(car) { return { x: car.x, y: car.y || 0, z: car.z, angle: car.angle, speed: car.speed }; }
+function poseOf(car) { return { x: car.x, y: car.y || 0, z: car.z, angle: car.angle, speed: car.speed, j: car.jumpStartedAt || 0 }; }
 function clampPose(pose) {
   return {
     x: clamp(pose.x, -CONFIG.arena.halfWidth + 2, CONFIG.arena.halfWidth - 2),
@@ -183,7 +190,7 @@ function applyStreamPacket(type, cache, packet) {
 // and unsynchronised device clocks do not matter.
 class RemoteTrack {
   constructor() { this.reset(); }
-  reset() { this.samples = []; this.offset = null; this.lastSentAt = 0; this.interval = 66; this.renderTime = null; this.lastNow = 0; }
+  reset() { this.samples = []; this.jumps = []; this.offset = null; this.lastSentAt = 0; this.interval = 66; this.renderTime = null; this.lastNow = 0; }
   // How far in the past the opponent is drawn: ~2 update intervals, clamped.
   get delay() { return clamp(this.interval * 1.8, CONFIG.interpDelayMinMs, CONFIG.interpDelayMaxMs); }
   // The time we are drawing. It always moves forward, and when the wanted delay changes it
@@ -210,10 +217,30 @@ class RemoteTrack {
     }
     this.lastSentAt = sentAt;
     this.samples.push({ t, x: pose.x, y: pose.y || 0, z: pose.z, angle: pose.angle, speed: pose.speed });
+    // A jump's start time is placed on our timeline ONCE, the first time we hear of it. (Re-placing it with every packet would
+    // nudge the whole arc whenever the clock estimate wobbles.)
+    if (pose.j && !this.jumps.some(jump => jump.raw === pose.j)) {
+      // If the news is already late (the jump should be under way on the timeline we are drawing), start the arc from the
+      // bottom NOW instead of popping the car into the middle of its jump.
+      const drawing = this.renderTime ?? performance.now() - this.delay;
+      this.jumps.push({ raw: pose.j, at: Math.max(pose.j + this.offset, drawing) }); if (this.jumps.length > 4) this.jumps.shift();
+    }
     while (this.samples.length > 2 && (this.samples.length > 64 || this.samples[1].t < received - 1500)) this.samples.shift();
     return t;
   }
-  sample(time) {
+  // Where the car was at `time`. If the vehicle can jump, pass its jump spec: the height is then rebuilt from the
+  // moment the jump started, so the arc is smooth however few packets arrived during the 0.9 s in the air.
+  sample(time, jump) {
+    const pose = this.samplePose(time);
+    return pose && jump ? { ...pose, y: this.jumpHeight(time, jump) } : pose;
+  }
+  jumpHeight(time, jump) {
+    let start = 0;
+    for (const j of this.jumps) if (j.at <= time && j.at > start) start = j.at; // the latest jump that has started by `time`
+    const t = start ? (time - start) / jump.durationMs : 2;
+    return t >= 0 && t < 1 ? 4 * jump.height * t * (1 - t) : 0;
+  }
+  samplePose(time) {
     const s = this.samples;
     if (!s.length) return null;
     const first = s[0], last = s[s.length - 1];
@@ -275,13 +302,19 @@ let lastP2ShotSeq = 0;        // host: last guest shot already processed
 let p2LastShotAt = 0;         // host: when that shot arrived (host clock)
 let netMs = 0;                // smoothed Firebase write latency shown in the HUD
 let lastNetworkError = -1e9;
+let guestReplay = false;      // guest: has pressed PLAY AGAIN this round
+let reportedShells = new Set();   // guest: host shells already judged against our car (each is judged once)
+let hiddenShells = new Set();     // guest: shells that hit us, so they stop being drawn
+let guestHitSeq = 0, lastGuestHitId = '', lastJumpSent = 0; // guest: "this shell hit me" message, and the last jump we announced
+let lastP2HitSeq = 0;             // host: last hit message from the guest already handled
+let leaveArmedUntil = 0;      // LEAVE in the middle of a match needs a second click within 3 s
 let hostClockOffset = 0;      // guest: host Unix clock minus guest Unix clock (devices are rarely in sync)
 let hostClockKnown = false;
 let lastShownStatus = '';     // for the one-shot "GO!" flash
 let goUntil = 0;
 
 // The guest's packet: its own car pose (it owns its movement) plus the latest shot it fired.
-function blankInput() { return { pose: false, round: 0, x: 0, z: 0, y: 0, angle: 0, speed: 0, shotSeq: 0, shotX: 0, shotZ: 0, shotAngle: 0, sentAt: 0 }; }
+function blankInput() { return { pose: false, round: 0, replay: false, hitSeq: 0, hitId: '', j: 0, x: 0, z: 0, y: 0, angle: 0, speed: 0, shotSeq: 0, shotX: 0, shotZ: 0, shotAngle: 0, sentAt: 0 }; }
 function makeCar(id, x, z, angle, vehicle) {
   return { id, x, y: 0, angle, z, speed: 0, health: vehicle.maxHealth, maxHealth: vehicle.maxHealth, cooldownUntil: 0, eliminated: false, vehicle: vehicle.id };
 }
@@ -290,7 +323,7 @@ function createRoundState(status = 'waiting') {
   const p2Car = vehicleById(roomMeta?.guestVehicle || selectedCar().id);
   return {
     version: 2,
-    match: { status, countdownEndsAt: 0, winner: null, finishedAt: 0, round: 0 },
+    match: { status, countdownEndsAt: 0, winner: null, finishedAt: 0, round: 0, replay: { p1: false, p2: false } },
     cars: {
       p1: makeCar('p1', 0, -15, 0, p1Car),
       p2: makeCar('p2', 0, 15, Math.PI, p2Car),
@@ -760,9 +793,9 @@ async function hostRoom() {
   if (!databaseReady(ui.menuStatus)) return;
   const name = await ensureDriver(ui.menuStatus); if (!name) return;
   role = 'host'; room = randomRoom(); roomMeta = { hostName: name, hostVehicle: selectedCar().id, guestName: '', guestVehicle: '', public: true, status: 'waiting', createdAt: Date.now(), hostSeenAt: Date.now() }; state = createRoundState('waiting');
-  remoteInput = blankInput(); remoteTrack.reset(); lastP2ShotSeq = 0; p2LastShotAt = 0;
+  remoteInput = blankInput(); remoteTrack.reset(); lastP2ShotSeq = 0; lastP2HitSeq = 0; p2LastShotAt = 0;
   setMenuStatus('Creating your public room…');
-  const record = { meta: roomMeta, players: { p1: playerRecord(name) }, inputs: { p1: blankInput(), p2: blankInput() }, state: packState(), requests: {} };
+  const record = { meta: roomMeta, players: { p1: playerRecord(name) }, inputs: { p1: blankInput(), p2: blankInput() }, state: packState() };
   try {
     await roomRequest('', 'PUT', record); showGame(); updateHud(); ui.connection.textContent = 'ROOM ONLINE — WAITING FOR RIVAL'; startHostPolling();
   } catch { setMenuStatus('Could not reach Firebase. Check the database URL and rules.'); role = null; }
@@ -774,6 +807,7 @@ async function joinRoom() {
   const name = await ensureDriver(ui.joinStatus); if (!name) { room = ''; return; }
   role = 'guest'; guestPrediction = null; hostClockOffset = 0; hostClockKnown = false; setJoinStatus('Joining the room…');
   guestShots = []; guestShotSeq = 0; guestCooldownUntil = 0; lastGuestShot = null; remoteTrack.reset();
+  guestHitSeq = 0; lastGuestHitId = ''; lastJumpSent = 0; reportedShells.clear(); hiddenShells.clear();
   try {
     const existing = await roomRequest();
     if (!existing?.meta || existing.meta.status !== 'waiting' || existing.players?.p2) throw new Error('Unavailable room');
@@ -833,10 +867,9 @@ async function hostPoll() {
     const currentTime = Date.now();
     if (currentTime - lastPresencePoll > 600) {
       lastPresencePoll = currentTime;
-      const [meta, guest, requests] = await Promise.all([roomRequest('meta'), roomRequest('players/p2'), roomRequest('requests')]);
-      roomMeta = { ...roomMeta, ...(meta || {}), guestName: meta?.guestName || roomMeta?.guestName || '', guestVehicle: guest?.vehicle || roomMeta?.guestVehicle || '', guestSeenAt: guest?.lastSeenAt || roomMeta?.guestSeenAt || 0 };
+      const [meta, guest] = await Promise.all([roomRequest('meta'), roomRequest('players/p2')]);
+      roomMeta = { ...roomMeta, ...(meta || {}), guestName: meta?.guestName || roomMeta?.guestName || '', guestVehicle: guest?.vehicle || roomMeta?.guestVehicle || '', guestSeenAt: guest?.lastSeenAt || roomMeta?.guestSeenAt || 0, guestLeft: !!guest?.leftAt };
       if (roomMeta.guestName && state.match.status === 'waiting') startCountdown();
-      if (state.match.status === 'finished' && requests?.replayP2) startCountdown();
     }
     const lastGuestSeen = roomMeta?.guestSeenAt || 0;
     if (state.match.status === 'match' && lastGuestSeen && Date.now() - lastGuestSeen > 12000) ui.connection.textContent = 'OPPONENT CONNECTION LOST';
@@ -869,19 +902,47 @@ function startCountdown() {
   remoteTrack.reset(); p2LastShotAt = 0;
   sendState();
   roomRequest('meta', 'PATCH', { status: 'countdown', hostSeenAt: Date.now() }).catch(networkError);
-  roomRequest('requests', 'PUT', {}).catch(networkError);
 }
 function networkError() { lastNetworkError = performance.now(); ui.connection.textContent = 'NETWORK ERROR — CHECK FIREBASE'; }
 // Time on the host's clock. The countdown deadline is a host timestamp, so the guest must compare it with this.
 function syncedNow() { return Date.now() + (role === 'guest' ? hostClockOffset : 0); }
 function noteLatency(ms) { netMs = netMs ? netMs * .8 + ms * .2 : ms; }
 
+// ---- Rematch: the next round starts only when BOTH players have pressed PLAY AGAIN ----
+// The host keeps the two "pressed" flags in state.match.replay (so both screens can show them).
+// The guest's press travels in its next packet (it carries `replay: true` plus the round number).
+function opponentHasLeft() { return role === 'host' ? !!roomMeta?.guestLeft : role === 'guest' ? roomMeta?.status === 'closed' : false; }
+function rivalName() { return String((role === 'host' ? roomMeta?.guestName : roomMeta?.hostName) || 'OPPONENT').toUpperCase(); }
+function rematchPressed() { return role === 'host' ? !!state.match.replay.p1 : (guestReplay || !!state.match.replay.p2); }
+function rivalWantsRematch() { return role === 'host' ? !!state.match.replay.p2 : !!state.match.replay.p1; }
+function requestRematch() {
+  if (state.match.status !== 'finished' || rematchPressed() || opponentHasLeft()) return;
+  if (role === 'host') { state.match.replay.p1 = true; lastStateSent = 0; maybeStartRematch(); }
+  else if (role === 'guest') { guestReplay = true; sendGuestInput(); }
+}
+function maybeStartRematch() { if (role === 'host' && state.match.status === 'finished' && state.match.replay.p1 && state.match.replay.p2) startCountdown(); }
+
+// ---- Leaving ----
+function closeRoomAndReturn() {
+  if (role === 'host' && room) roomRequest('meta', 'PATCH', { status: 'closed', hostSeenAt: Date.now() }).catch(() => {});
+  if (role === 'guest' && room) roomRequest('players/p2', 'PATCH', { leftAt: Date.now() }).catch(() => {});
+  closeRealtimeStreams(); clearInterval(roomTimer); roomTimer = null; room = ''; role = null; roomMeta = null; remoteInput = blankInput(); guestPrediction = null;
+  guestShots = []; guestReplay = false; guestShotSeq = 0; guestCooldownUntil = 0; lastGuestShot = null; guestHitSeq = 0; lastGuestHitId = ''; lastJumpSent = 0; reportedShells.clear(); hiddenShells.clear(); remoteTrack.reset(); remoteDisplay = null; hostClockOffset = 0; hostClockKnown = false; stateWriteQueued = false; inputWriteQueued = false;
+  state = createRoundState('waiting'); hideResult(); showMenu();
+}
+// The LEAVE button. In the middle of a match the first click only arms it ("CLICK AGAIN TO LEAVE"), so a stray click can't throw a game away.
+function handleLeaveClick() {
+  const inMatch = state.match.status === 'countdown' || state.match.status === 'match';
+  if (inMatch && performance.now() > leaveArmedUntil) { leaveArmedUntil = performance.now() + 3000; return; }
+  leaveArmedUntil = 0; closeRoomAndReturn();
+}
+
 // ============================================================================
 // 12 · SNAPSHOTS
 // The host packs the game state for the guest; the guest applies it.
 // ============================================================================
 function packCar(car) {
-  return { id: car.id, x: r2(car.x), y: r2(car.y || 0), z: r2(car.z), maxHealth: car.maxHealth, angle: r3(car.angle), speed: r2(car.speed), health: car.health, cooldownUntil: car.cooldownUntil, eliminated: car.eliminated, vehicle: car.vehicle };
+  return { id: car.id, x: r2(car.x), y: r2(car.y || 0), z: r2(car.z), maxHealth: car.maxHealth, jumpStartedAt: car.jumpStartedAt || 0, angle: r3(car.angle), speed: r2(car.speed), health: car.health, cooldownUntil: car.cooldownUntil, eliminated: car.eliminated, vehicle: car.vehicle };
 }
 function packState() {
   return {
@@ -910,7 +971,7 @@ function applyGuestSnapshot(raw) {
   const roundChanged = next.match.round !== state.match.round;
   if (!guestPrediction || roundChanged || status === 'waiting' || status === 'countdown') {
     // New round (or nothing live yet): start from the host's positions.
-    guestPrediction = { ...authoritative }; guestShots = []; guestCooldownUntil = 0; remoteTrack.reset();
+    guestPrediction = { ...authoritative }; guestShots = []; guestReplay = false; guestCooldownUntil = 0; remoteTrack.reset(); reportedShells.clear(); hiddenShells.clear();
   } else {
     // The guest owns its own movement, so the host's echo of it is ignored.
     // Only the things the host decides are taken from the snapshot.
@@ -925,13 +986,6 @@ function applyGuestSnapshot(raw) {
     for (const shot of guestShots) { if (hostIds.has(shot.id)) shot.seen = true; else if (shot.seen) shot.dead = true; }
   }
   state = next;
-}
-function closeRoomAndReturn() {
-  if (role === 'host' && room) roomRequest('meta', 'PATCH', { status: 'closed', hostSeenAt: Date.now() }).catch(() => {});
-  if (role === 'guest' && room) roomRequest('players/p2', 'PATCH', { leftAt: Date.now() }).catch(() => {});
-  closeRealtimeStreams(); clearInterval(roomTimer); roomTimer = null; room = ''; role = null; roomMeta = null; remoteInput = blankInput(); guestPrediction = null;
-  guestShots = []; guestShotSeq = 0; guestCooldownUntil = 0; lastGuestShot = null; remoteTrack.reset(); remoteDisplay = null; hostClockOffset = 0; hostClockKnown = false; stateWriteQueued = false; inputWriteQueued = false;
-  state = createRoundState('waiting'); hideResult(); showMenu();
 }
 
 // ============================================================================
@@ -1007,19 +1061,34 @@ function updateProjectiles(dt, now) {
   for (const projectile of state.projectiles) {
     projectile.x += Math.sin(projectile.angle) * CONFIG.projectileSpeed * dt; projectile.z += Math.cos(projectile.angle) * CONFIG.projectileSpeed * dt;
     const target = state.cars[opponentKey(projectile.owner)], targetVehicle = vehicleOf(target);
-    const dodged = targetVehicle.jump?.dodgesShots && (target.y || 0) > CONFIG.airborneSafeHeight; // shells fly under a jumping car
-    const hit = !target.eliminated && !dodged && Math.hypot(projectile.x - target.x, projectile.z - target.z) < targetVehicle.hitRadius;
-    if (hit) {
-      const damage = projectile.damage ?? vehicleOf(state.cars[projectile.owner]).damage;
-      target.health = Math.max(0, target.health - damage);
-      if (target.health === 0) { target.eliminated = true; target.speed = 0; target.y = 0; finishMatch(projectile.owner, now); }
-      continue;
+    if (projectile.owner === 'p1' && guestDecidesHits(target)) {
+      // The guest decides whether this shell hit it (see checkIncomingShells), so we do not judge it here.
+      // We only hide the shell on our own screen once it reaches the guest's car, unless that car is in the air.
+      const shown = displayPose('p2');
+      if (!projectile.spent && shown && (shown.y || 0) <= CONFIG.airborneSafeHeight && Math.hypot(projectile.x - shown.x, projectile.z - shown.z) < targetVehicle.hitRadius) projectile.spent = true;
+    } else {
+      const dodged = targetVehicle.jump?.dodgesShots && (target.y || 0) > CONFIG.airborneSafeHeight; // shells fly under a jumping car
+      const hit = !target.eliminated && !dodged && Math.hypot(projectile.x - target.x, projectile.z - target.z) < targetVehicle.hitRadius;
+      if (hit) { applyHit(target, projectile, now); continue; }
     }
-    const expired = now - projectile.createdAt > CONFIG.projectileLifetimeMs || Math.abs(projectile.x) > 39 || Math.abs(projectile.z) > 25;
+    // A shell the guest judges is only SEEN by the guest a moment late, and its "it hit me" message takes a moment to come back,
+    // so it must outlive the host's own view of it: it is kept for a fixed extra time and ignores the arena walls.
+    const keptForGuest = projectile.owner === 'p1' && guestDecidesHits(target);
+    const expired = keptForGuest ? now - projectile.createdAt > CONFIG.projectileLifetimeMs + CONFIG.guestJudgeGraceMs
+      : now - projectile.createdAt > CONFIG.projectileLifetimeMs || Math.abs(projectile.x) > 39 || Math.abs(projectile.z) > 25;
     if (!expired) remaining.push(projectile);
   }
   state.projectiles = state.match.status === 'finished' ? [] : remaining;
 }
+// Take the shell's damage off the target; if that was the last of its health, the match is over.
+function applyHit(target, projectile, now) {
+  const damage = projectile.damage ?? vehicleOf(state.cars[projectile.owner]).damage;
+  target.health = Math.max(0, target.health - damage);
+  if (target.health === 0) { target.eliminated = true; target.speed = 0; target.y = 0; finishMatch(projectile.owner, now); }
+}
+// A vehicle that can jump dodges by timing, so whether it was hit is judged on ITS screen (the host sees it a moment late).
+// Cars without a jump are still judged by the host, instantly.
+function guestDecidesHits(car) { return !!vehicleOf(car).jump?.dodgesShots; }
 function finishMatch(winner, now) {
   if (state.match.status === 'finished') return;
   state.match.status = 'finished'; state.match.winner = winner; state.match.finishedAt = now; roomMeta = { ...roomMeta, status: 'finished' };
@@ -1032,6 +1101,14 @@ function finishMatch(winner, now) {
 // sanity-clamped, stored for hit detection, and buffered for smooth drawing.
 function acceptGuestPacket(packet) {
   remoteInput = packet;
+  if (state.match.status === 'finished' && packet.replay && packet.round === state.match.round && !state.match.replay.p2) { // the guest pressed PLAY AGAIN
+    state.match.replay.p2 = true; lastStateSent = 0; maybeStartRematch(); return;
+  }
+  if (state.match.status === 'match' && packet.hitSeq > lastP2HitSeq) { // the guest says: "this shell hit me"
+    lastP2HitSeq = packet.hitSeq;
+    const shell = packet.round === state.match.round ? state.projectiles.find(p => p.id === packet.hitId && p.owner === 'p1') : null;
+    if (shell && guestDecidesHits(state.cars.p2) && !state.cars.p2.eliminated) { state.projectiles = state.projectiles.filter(p => p !== shell); applyHit(state.cars.p2, shell, Date.now()); }
+  }
   if (state.match.status !== 'match' || !packet.pose || packet.round !== state.match.round) return;
   const car = state.cars.p2;
   if (car.eliminated || ![packet.x, packet.z, packet.angle, packet.speed].every(Number.isFinite)) return;
@@ -1092,12 +1169,27 @@ function updateGuestShots(dt) {
     return !(target && !dodged && Math.hypot(shot.x - target.x, shot.z - target.z) < targetVehicle.hitRadius);
   });
 }
+// If our vehicle can jump, WE decide whether the host's shells hit us, using what our own screen shows,
+// so pressing F as a shell reaches you really does dodge it. A hit is reported to the host, which then applies the damage.
+function checkIncomingShells() {
+  const own = state.cars.p2, vehicle = vehicleOf(own);
+  if (!guestDecidesHits(own) || own.eliminated) return;
+  for (const shell of visibleProjectiles()) {
+    if (shell.owner !== 'p1' || reportedShells.has(shell.id)) continue;
+    if (Math.hypot(shell.x - own.x, shell.z - own.z) >= vehicle.hitRadius) continue;
+    reportedShells.add(shell.id); // each shell is judged once
+    if ((own.y || 0) > CONFIG.airborneSafeHeight) continue; // in the air: the shell flies underneath
+    hiddenShells.add(shell.id); guestHitSeq += 1; lastGuestHitId = shell.id; sendGuestInput(); // it hit: stop drawing it, tell the host
+  }
+}
 function simulateGuest(dt, wall) {
   const own = state.cars.p2; if (!own) return;
   if (state.match.status === 'match') {
     drive(own, localInput(), dt, wall);
     resolveOwnCollision(own, displayPose('p1'));
     guestFire(wall);
+    checkIncomingShells();
+    if (own.jumpStartedAt && own.jumpStartedAt !== lastJumpSent) { lastJumpSent = own.jumpStartedAt; sendGuestInput(); } // announce a jump immediately
   }
   updateGuestShots(dt);
 }
@@ -1118,7 +1210,7 @@ async function sendState() {
 function buildGuestPacket() {
   const car = state.cars.p2, shot = lastGuestShot;
   return {
-    pose: true, round: state.match.round || 0,
+    pose: true, round: state.match.round || 0, replay: guestReplay, hitSeq: guestHitSeq, hitId: lastGuestHitId, j: car.jumpStartedAt || 0,
     x: r2(car.x), y: r2(car.y || 0), z: r2(car.z), angle: r3(car.angle), speed: r2(car.speed),
     shotSeq: guestShotSeq, shotX: shot ? r2(shot.sx) : 0, shotZ: shot ? r2(shot.sz) : 0, shotAngle: shot ? r3(shot.angle) : 0,
     sentAt: Date.now(),
@@ -1143,21 +1235,23 @@ async function sendGuestInput() {
 // Puts models, shells and the camera where they belong each frame.
 // ============================================================================
 function refreshRemoteDisplay() {
-  remoteDisplay = role ? remoteTrack.sample(remoteTrack.clock(performance.now())) : null;
+  remoteDisplay = role ? remoteTrack.sample(remoteTrack.clock(performance.now()), vehicleOf(state.cars[opponentKey(ownPlayerKey())]).jump) : null;
 }
 // What to draw for a car: your own car live, the opponent from the delayed buffer.
 function displayPose(key) {
   if (role && key !== ownPlayerKey() && remoteDisplay) return remoteDisplay;
   return state.cars[key];
 }
+const inArena = p => Math.abs(p.x) <= 39 && Math.abs(p.z) <= 25; // shells kept alive past the walls are simply not drawn
 function visibleProjectiles() {
-  if (role !== 'guest') return state.projectiles || [];
+  if (role !== 'guest') return (state.projectiles || []).filter(p => !p.spent && inArena(p)); // the host hides shells that reached the guest's car
   // Rival shots come from the newest snapshot, placed on the same delayed timeline as the rival's car.
   const age = clamp(((remoteTrack.renderTime ?? performance.now() - remoteTrack.delay) - snapshotT) / 1000, -.3, CONFIG.maxExtrapolationMs / 1000);
   const list = [];
   for (const p of state.projectiles || []) {
-    if (p.owner === 'p2') continue; // the guest's own shots are drawn from the local list
-    list.push({ id: p.id, owner: p.owner, smooth: true, x: p.x + Math.sin(p.angle) * CONFIG.projectileSpeed * age, z: p.z + Math.cos(p.angle) * CONFIG.projectileSpeed * age });
+    if (p.owner === 'p2' || hiddenShells.has(p.id)) continue; // the guest's own shots are drawn from the local list
+    const shown = { id: p.id, owner: p.owner, smooth: true, x: p.x + Math.sin(p.angle) * CONFIG.projectileSpeed * age, z: p.z + Math.cos(p.angle) * CONFIG.projectileSpeed * age };
+    if (inArena(shown)) list.push(shown);
   }
   return list.concat(guestShots);
 }
@@ -1229,6 +1323,8 @@ function updateCooldown() {
     activeMs: jump && own?.jumpStartedAt ? Math.max(0, own.jumpStartedAt + jump.durationMs - now) : 0, activeTotalMs: jump?.durationMs || 1, activeText: 'AIR' });
   if (ui.hintBoost) setClass(ui.hintBoost, 'hidden', !boost); if (ui.hintJump) setClass(ui.hintJump, 'hidden', !jump);
 }
+const hudProp = new Map();
+function setProp(el, prop, value) { let entry = hudProp.get(el); if (!entry) hudProp.set(el, entry = {}); if (entry[prop] !== value) { entry[prop] = value; el[prop] = value; } }
 function setConnection(text) { if (ui.connection.textContent !== text) ui.connection.textContent = text; }
 function updateHud() {
   const p1 = state.cars.p1, p2 = state.cars.p2; if (!p1 || !p2) return;
@@ -1243,7 +1339,13 @@ function updateHud() {
   if (state.match.status === 'match' && performance.now() - lastNetworkError > 3000) {
     setConnection(`LIVE — HOLD RMB TO FIRE${netMs ? ` · NET ${Math.round(netMs / 5) * 5} MS` : ''}`);
   }
-  updateCountdown(); updateCooldown(); updateResult(); checkMatchResult();
+  updateCountdown(); updateCooldown(); updateResult(); updateGameNotice(); checkMatchResult();
+}
+// A notice when the other player has left, and the LEAVE button's label.
+function updateGameNotice() {
+  const left = !!role && state.match.status !== 'waiting' && opponentHasLeft();
+  if (ui.notice) { setClass(ui.notice, 'hidden', !left); if (left) setText(ui.notice, `${rivalName()} LEFT THE ROOM`); }
+  if (ui.leaveButton) { const armed = performance.now() < leaveArmedUntil; setText(ui.leaveButton, armed ? 'CLICK AGAIN TO LEAVE' : 'LEAVE'); setClass(ui.leaveButton, 'armed', armed); }
 }
 // Numbers count down on the host's clock; "GO!" flashes the moment play actually begins on THIS screen.
 // (It used to be driven by the clock alone, so the host skipped it and a guest with a fast clock saw it early.)
@@ -1262,8 +1364,12 @@ function updateResult() {
   if (state.match.status !== 'finished') { hideResult(); return; }
   const local = ownPlayerKey(), winner = state.match.winner, won = local === winner;
   ui.result.classList.remove('hidden'); setText(ui.resultTitle, won ? 'WINNER!' : 'DEFEATED'); setText(ui.resultMessage, won ? 'The arena is yours.' : `${winner === 'p1' ? roomMeta?.hostName || 'Player 1' : roomMeta?.guestName || 'Player 2'} takes this round.`);
+  // PLAY AGAIN needs both players: show who has pressed, and stop offering it if the other player left.
+  const pressed = rematchPressed(), left = opponentHasLeft();
+  if (ui.resultRematch) setText(ui.resultRematch, left ? `${rivalName()} LEFT THE ROOM` : pressed ? `WAITING FOR ${rivalName()}…` : rivalWantsRematch() ? `${rivalName()} WANTS A REMATCH!` : '');
+  if (ui.playAgain) { setProp(ui.playAgain, 'disabled', pressed || left); setText(ui.playAgain, pressed ? 'WAITING…' : 'PLAY AGAIN'); }
 }
-function hideResult() { ui.result.classList.add('hidden'); if (ui.resultStats) setText(ui.resultStats, ''); }
+function hideResult() { ui.result.classList.add('hidden'); if (ui.resultStats) setText(ui.resultStats, ''); if (ui.resultRematch) setText(ui.resultRematch, ''); }
 // ============================================================================
 // 17 · MAIN LOOP
 // Runs every frame: simulate -> send -> draw.
@@ -1313,7 +1419,8 @@ $('#room-code').addEventListener('input', event => { event.target.value = cleanC
 $('#room-code').addEventListener('keydown', event => { if (event.key === 'Enter') joinRoom(); });
 $('#join-code').addEventListener('click', joinRoom);
 $('#fullscreen-button').addEventListener('click', async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else await ui.game.requestFullscreen(); } catch {} });
-$('#play-again').addEventListener('click', () => { if (role === 'host') startCountdown(); else if (room) roomRequest('requests', 'PATCH', { replayP2: true }).catch(networkError); });
+$('#play-again').addEventListener('click', requestRematch);
+$('#leave-button')?.addEventListener('click', handleLeaveClick);
 $('#return-menu').addEventListener('click', closeRoomAndReturn);
 // Driving controls only work on the game screen and never while typing in a text field
 // (they used to swallow W/A/S/D everywhere, so those letters couldn't be typed into the name box).
