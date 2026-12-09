@@ -105,6 +105,8 @@
         <div class="canvas-wrap">
           <canvas id="game" aria-label="Road Rumble arena"></canvas>
           <div id="countdown" class="countdown hidden"></div>
+          <div id="game-notice" class="game-notice hidden"></div>
+          <div class="speed-hud"><small>SPEED</small><strong id="speed">0</strong><span>KM/H</span></div>
           <div class="hud-rings">
             <div id="cooldown" class="cooldown hidden" data-name="FIRE" role="img" aria-label="Weapon cooldown"><span id="cooldown-label">READY</span></div>
             <div id="boost-ring" class="cooldown small hidden" data-name="BOOST" role="img" aria-label="Boost cooldown"><span id="boost-label">SHIFT</span></div>
@@ -115,13 +117,14 @@
             <h2 id="result-title">WINNER</h2>
             <p id="result-message"></p>
             <p id="result-stats" class="result-stats"></p>
+            <p id="result-rematch" class="result-rematch"></p>
             <div><button id="play-again" type="button">PLAY AGAIN</button><button id="return-menu" type="button">RETURN TO MENU</button></div>
           </div>
         </div>
         <footer class="hud-bottom">
           <div><span class="key">WASD</span> DRIVE <span class="key">RMB</span> FIRE <span id="hint-boost" class="hidden"><span class="key">SHIFT</span> BOOST</span> <span id="hint-jump" class="hidden"><span class="key">F</span> JUMP</span></div>
           <div id="connection-status">CONNECTING…</div>
-          <div class="speed-readout"><small>SPEED</small><strong id="speed">0</strong><span>KM/H</span></div>
+          <button id="leave-button" class="leave-button" type="button">LEAVE</button>
           <button id="fullscreen-button" type="button">FULLSCREEN</button>
         </footer>
       </section>
