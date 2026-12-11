@@ -7,6 +7,7 @@
  * FILES
  *   index.html .... the page          styles.css .... how it looks
  *   vehicles.js ... every vehicle's stats and abilities (edit this to rebalance the game)
+ *   licence.js .... the driver licence start screen (sign-up, sign-in with licence number + PIN)
  *   game.js ....... this file: everything else
  *
  * WHERE TO CHANGE WHAT
@@ -15,6 +16,7 @@
  *   What a vehicle looks like (3D shapes) ... section 09
  *   How driving, boost, jump, shooting and damage work ... section 13
  *   Health bars, cooldown rings, countdown, result screen ... section 16
+ *   The driver licence screen (fields, weight range, helmet colours, ages) ... licence.js
  *   Hosting, joining, rematch (PLAY AGAIN), leaving the room ... section 11
  *   Keyboard and mouse controls ... section 18
  *
@@ -107,6 +109,7 @@ const ui = {
   countdown: $('#countdown'), cooldown: $('#cooldown'), cooldownLabel: $('#cooldown-label'),
   boostRing: $('#boost-ring'), boostLabel: $('#boost-label'), jumpRing: $('#jump-ring'), jumpLabel: $('#jump-label'), hintBoost: $('#hint-boost'), hintJump: $('#hint-jump'),
   result: $('#result-panel'),
+  licenceScreen: $('#licence-screen'),
   leaderboardScreen: $('#leaderboard-screen'), leaderboardList: $('#leaderboard-list'), leaderboardStatus: $('#leaderboard-status'),
   nameHint: $('#name-hint'), myStats: $('#my-stats'), resultStats: $('#result-stats'), resultRematch: $('#result-rematch'), playAgain: $('#play-again'),
   leaveButton: $('#leave-button'), notice: $('#game-notice'), resultTitle: $('#result-title'), resultMessage: $('#result-message'),
@@ -119,6 +122,7 @@ const ui = {
 // localStorage can throw (blocked cookies, some private modes). The game must still run then, it just forgets.
 function storageGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
 function storageSet(key, value) { try { localStorage.setItem(key, value); } catch { /* ignore */ } }
+function storageRemove(key) { try { localStorage.removeItem(key); } catch { /* ignore */ } }
 function saveDriverName(name) { if (name.length >= 2) storageSet(NAME_KEY, name); }
 // Letters, numbers, _ and - only (spaces become _). Names are unique case-insensitively, so "Joe" and "joe" are the same driver.
 function cleanName(value) { return String(value || '').trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_-]/g, '').replace(/^[_-]+/, '').slice(0, 16); }
@@ -416,6 +420,7 @@ function ensureAuth() {
         if (refreshed.ok) { const data = await refreshed.json(); setAuth(data.user_id, data.id_token, data.refresh_token, Number(data.expires_in) || 3600); return authState; }
         // Only a 400 means "this account no longer exists". Anything else (outage, rate limit) must NOT create a new identity.
         if (refreshed.status !== 400) throw new Error(`sign-in service unavailable (${refreshed.status})`);
+        if (typeof hasLicence === 'function' && hasLicence()) throw new Error('your licence sign-in expired: open your licence again with your PIN');
       }
       const created = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${FIREBASE_API_KEY}`, {
         method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ returnSecureToken: true }),
@@ -443,6 +448,7 @@ async function claimDriverName(name) {
     fetch(rankedUrl(`usernames/${encodeURIComponent(nameKey(previous))}`, auth.idToken), { method: 'DELETE' }).catch(() => {});
   }
   syncLeaderboardName(auth, name);
+  if (typeof syncLicenceName === 'function') syncLicenceName(auth, name); // keep the licence's name in step (licence.js)
   return 'ok';
 }
 async function syncLeaderboardName(auth, name) { // keep an existing leaderboard entry showing the current name
@@ -758,10 +764,10 @@ function validatePlayer(target) {
   return name;
 }
 function releaseControls() { for (const key of Object.keys(keys)) keys[key] = false; fireHeld = false; clearActions(); }
-function showLeaderboard() { ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.leaderboardScreen?.classList.remove('hidden'); }
-function showMenu() { releaseControls(); ui.leaderboardScreen?.classList.add('hidden'); refreshMyStats(); ui.join.classList.add('hidden'); ui.game.classList.add('hidden'); ui.menu.classList.remove('hidden'); }
-function showJoin() { ui.menu.classList.add('hidden'); ui.join.classList.remove('hidden'); }
-function showGame() { releaseControls(); ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.game.classList.remove('hidden'); ui.roomDisplay.textContent = room; fitRenderer(); }
+function showLeaderboard() { ui.licenceScreen?.classList.add('hidden'); ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.leaderboardScreen?.classList.remove('hidden'); }
+function showMenu() { releaseControls(); ui.licenceScreen?.classList.add('hidden'); ui.leaderboardScreen?.classList.add('hidden'); refreshMyStats(); ui.join.classList.add('hidden'); ui.game.classList.add('hidden'); ui.menu.classList.remove('hidden'); }
+function showJoin() { ui.licenceScreen?.classList.add('hidden'); ui.menu.classList.add('hidden'); ui.join.classList.remove('hidden'); }
+function showGame() { releaseControls(); ui.licenceScreen?.classList.add('hidden'); ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.game.classList.remove('hidden'); ui.roomDisplay.textContent = room; fitRenderer(); }
 function updateRoomList() {
   const query = cleanName(ui.hostSearch.value).toLowerCase();
   const filtered = roomListCache.filter(item => item.meta.hostName.toLowerCase().includes(query));
@@ -1448,7 +1454,8 @@ const savedDatabaseUrl = storageGet(URL_KEY);
 const keepSavedUrl = savedDatabaseUrl && !savedDatabaseUrl.includes('your-project-default') && !OLD_DEFAULT_URLS.includes(savedDatabaseUrl.replace(/\/$/, ''));
 ui.firebase.value = keepSavedUrl ? savedDatabaseUrl : DEFAULT_DATABASE_URL;
 // Remember the driver name: restore it on load, save it as soon as it is typed.
-const savedName = cleanName(storageGet(NAME_KEY) || '');
+const savedLicence = typeof loadLicence === 'function' ? loadLicence() : null; // licence.js
+const savedName = cleanName(savedLicence?.name || storageGet(NAME_KEY) || '');
 if (savedName) ui.username.value = savedName;
 ui.username.addEventListener('input', () => { saveDriverName(cleanName(ui.username.value)); scheduleNameHint(); });
 ui.username.addEventListener('change', () => { const name = cleanName(ui.username.value); ui.username.value = name; saveDriverName(name); scheduleNameHint(0); });
@@ -1459,3 +1466,5 @@ $('#refresh-leaderboard')?.addEventListener('click', loadLeaderboard);
 const savedVehicle = VEHICLES.findIndex(vehicle => vehicle.id === storageGet(VEHICLE_KEY)); if (savedVehicle >= 0) selectedCarIndex = savedVehicle;
 updateCarPicker(); requestAnimationFrame(gameLoop);
 refreshMyStats(); scheduleNameHint(0);
+// Which screen first? The driver licence (licence.js). If that file is missing, straight to the menu.
+if (typeof startupScreen === 'function') startupScreen(); else showMenu();
