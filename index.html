@@ -9,7 +9,81 @@
   </head>
   <body>
     <main class="app-shell">
-      <section id="main-menu" class="menu-screen">
+      <section id="licence-screen" class="licence-screen">
+        <header class="hero">
+          <p class="eyebrow">ROAD RUMBLE</p>
+          <h1>DRIVER <span>LICENCE</span></h1>
+          <p id="lic-subtitle" class="subtitle">No licence, no driving. Get yours to enter the arena.</p>
+        </header>
+
+        <div id="licence-card" class="licence-card">
+          <div class="licence-head"><b>ROAD RUMBLE</b><small>DRIVER LICENCE · VEHICLE COMBAT</small></div>
+          <div class="licence-stripe"></div>
+          <div class="licence-body">
+            <div id="lic-photo" class="licence-photo"></div>
+            <div class="licence-seal" aria-hidden="true"></div>
+            <dl class="licence-fields">
+              <div class="wide name"><dt>DRIVER NAME</dt><dd id="lic-name">—</dd></div>
+              <div><dt>DATE OF BIRTH (AGE)</dt><dd id="lic-dob">—</dd></div>
+              <div><dt>SEX</dt><dd id="lic-sex">—</dd></div>
+              <div><dt>WEIGHT</dt><dd id="lic-weight">—</dd></div>
+              <div><dt>ID NO</dt><dd id="lic-id">—</dd></div>
+            </dl>
+          </div>
+          <div class="licence-foot"><span id="lic-signature" class="signature"></span><span id="lic-issued" class="issued"></span><span class="barcode" aria-hidden="true"></span></div>
+        </div>
+
+        <section class="panel licence-panel">
+          <div id="lic-create">
+            <div class="lic-field">
+              <label for="lic-input-name">DRIVER NAME</label>
+              <input id="lic-input-name" maxlength="16" placeholder="Choose a unique name" autocomplete="off" />
+              <p id="lic-name-hint" class="name-hint" aria-live="polite"></p>
+            </div>
+            <div class="lic-field">
+              <label for="lic-input-dob">DATE OF BIRTH <span id="lic-age" class="lic-age"></span></label>
+              <input id="lic-input-dob" type="date" min="1900-01-01" />
+            </div>
+            <div class="lic-field">
+              <label>SEX</label>
+              <div class="sex-row">
+                <button id="lic-sex-M" class="sex-btn" type="button">MALE</button>
+                <button id="lic-sex-F" class="sex-btn" type="button">FEMALE</button>
+                <button id="lic-sex-O" class="sex-btn" type="button">OTHER</button>
+              </div>
+            </div>
+            <div class="lic-field">
+              <label for="lic-input-pin">CHOOSE A PIN <small>(6+ characters, to open this licence on another device)</small></label>
+              <input id="lic-input-pin" type="password" maxlength="32" placeholder="Your secret PIN" autocomplete="new-password" />
+            </div>
+            <button id="lic-issue" class="lic-primary" type="button">GET MY LICENCE</button>
+            <button id="lic-have" class="lic-link" type="button">I already own a driver licence</button>
+          </div>
+
+          <div id="lic-login" class="hidden">
+            <div class="lic-field">
+              <label for="lic-input-id">LICENCE NUMBER</label>
+              <input id="lic-input-id" placeholder="RR-12345678" autocomplete="off" />
+            </div>
+            <div class="lic-field">
+              <label for="lic-input-pin2">PIN</label>
+              <input id="lic-input-pin2" type="password" maxlength="32" placeholder="Your PIN" autocomplete="current-password" />
+            </div>
+            <button id="lic-open" class="lic-primary" type="button">OPEN MY LICENCE</button>
+            <button id="lic-new" class="lic-link" type="button">← I need a new licence</button>
+          </div>
+
+          <div id="lic-welcome" class="hidden">
+            <p id="lic-welcome-text" class="lic-welcome-text"></p>
+            <p id="lic-id-note" class="lic-id-note"></p>
+            <button id="lic-continue" class="lic-primary" type="button">START DRIVING →</button>
+            <button id="lic-switch" class="lic-link" type="button">Not you? Use a different licence</button>
+          </div>
+          <p id="lic-status" class="status"></p>
+        </section>
+      </section>
+
+      <section id="main-menu" class="menu-screen hidden">
         <header class="hero">
           <p class="eyebrow">ONLINE VEHICLE COMBAT</p>
           <h1>ROAD <span>RUMBLE</span></h1>
@@ -50,6 +124,7 @@
             <button id="open-join" class="action-button join" type="button"><strong>JOIN</strong><small>FIND A RIVAL</small></button>
           </div>
           <button id="open-leaderboard" class="leaderboard-link" type="button">🏆 LEADERBOARD</button>
+          <button id="open-licence" class="leaderboard-link licence-chip hidden" type="button"></button>
           <p id="menu-status" class="status">Select a car, enter your driver name, and choose HOST or JOIN.</p>
         </section>
 
@@ -131,6 +206,7 @@
     </main>
     <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
     <script src="vehicles.js"></script>
+    <script src="licence.js"></script>
     <script src="game.js"></script>
   </body>
 </html>
