@@ -74,3 +74,52 @@ button,input { font:inherit; } button { touch-action:manipulation; }
 .result-panel .result-rematch { margin:-6px 0 14px; min-height:1em; color:#9dffa0; font-size:.72rem; font-weight:800; letter-spacing:.1em; }
 .result-panel button:disabled { opacity:.55; cursor:default; }
 @media(max-width:620px) { .speed-hud { right:9px; bottom:9px; padding:5px 10px 6px; }.speed-hud strong { font-size:1.4rem; }.game-notice { font-size:.6rem; padding:6px 12px; } }
+
+/* ===================== Driver licence (start screen) ===================== */
+.licence-screen { max-width:640px; margin:0 auto; }
+.licence-card { position:relative; width:100%; max-width:560px; margin:0 auto 26px; overflow:hidden; border:3px solid var(--ink); border-radius:18px; background:linear-gradient(135deg,#fffdf8 0%,#f1e9d2 100%); box-shadow:7px 7px 0 var(--ink); }
+.licence-card::before { content:""; position:absolute; inset:0; background:repeating-radial-gradient(circle at 78% 30%,rgba(56,166,216,.11) 0 2px,transparent 2px 9px); pointer-events:none; }
+.licence-head { position:relative; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 16px; background:var(--ink); color:var(--cream); }
+.licence-head b { font-size:1.05rem; font-style:italic; letter-spacing:.16em; }
+.licence-head small { color:#aab4c0; font-size:.56rem; font-weight:800; letter-spacing:.14em; text-align:right; }
+.licence-stripe { height:6px; background:linear-gradient(90deg,var(--blue) 0 33%,var(--yellow) 33% 66%,var(--red) 66%); }
+.licence-body { position:relative; display:grid; grid-template-columns:136px 1fr; gap:16px; padding:16px; }
+.licence-photo { aspect-ratio:120/140; overflow:hidden; border:3px solid var(--ink); border-radius:8px; background:#cfeaf7; }
+.licence-photo svg { display:block; width:100%; height:100%; }
+.licence-seal { position:absolute; right:14px; top:12px; width:42px; height:42px; border-radius:50%; background:conic-gradient(from 30deg,#ffd64c,#7ee26b,#38a6d8,#fa5959,#ffd64c); opacity:.5; }
+.licence-fields { display:grid; grid-template-columns:1fr 1fr; gap:11px 14px; margin:0; align-content:start; }
+.licence-fields .wide { grid-column:1 / -1; padding-right:48px; }
+.licence-fields dt { color:#7a828d; font-size:.5rem; font-weight:800; letter-spacing:.14em; }
+.licence-fields dd { min-height:1.2em; margin:2px 0 0; font-size:.92rem; font-weight:800; letter-spacing:.03em; overflow-wrap:anywhere; }
+.licence-fields .name dd { font-size:1.3rem; text-transform:uppercase; }
+.licence-foot { position:relative; display:flex; align-items:center; gap:12px; padding:0 16px 14px; }
+.signature { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#27408b; font-family:"Segoe Script","Brush Script MT","Snell Roundhand",cursive; font-size:1.25rem; }
+.issued { color:#7a828d; font-size:.5rem; font-weight:800; letter-spacing:.12em; white-space:nowrap; }
+.barcode { flex:0 0 38%; max-width:190px; height:26px; border-radius:2px; opacity:.85; background:repeating-linear-gradient(90deg,var(--ink) 0 2px,transparent 2px 4px,var(--ink) 4px 5px,transparent 5px 8px,var(--ink) 8px 11px,transparent 11px 13px); }
+
+.licence-panel { max-width:560px; margin:0 auto; padding:22px; text-align:left; }
+.lic-field { margin-bottom:14px; }
+.lic-field label { display:block; margin-bottom:6px; font-size:.72rem; font-weight:800; letter-spacing:.08em; }
+.lic-field label small { color:var(--muted); font-size:.62rem; font-weight:600; letter-spacing:0; }
+.lic-field input { width:100%; min-width:0; padding:11px 12px; border:2px solid var(--ink); border-radius:7px; background:#fff; color:var(--ink); font-size:1rem; font-weight:700; outline-color:var(--blue); }
+.lic-age { margin-left:8px; color:#2f8f46; font-size:.68rem; letter-spacing:.08em; } .lic-age.bad { color:#c23a3a; }
+.sex-row { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.sex-btn { padding:11px 6px; border:2px solid var(--ink); border-radius:8px; background:#fff; color:var(--ink); font-size:.78rem; font-weight:800; letter-spacing:.06em; cursor:pointer; }
+.sex-btn:hover { background:#fff6c9; } .sex-btn.active { background:var(--yellow); box-shadow:inset 0 0 0 2px var(--ink); }
+.lic-primary { width:100%; margin-top:6px; padding:14px; border:2px solid var(--ink); border-radius:10px; background:#c4edff; color:var(--ink); font-size:1rem; font-weight:900; letter-spacing:.08em; cursor:pointer; box-shadow:4px 4px 0 var(--ink); transition:transform .12s,box-shadow .12s; }
+.lic-primary:hover:not(:disabled) { transform:translate(-2px,-2px); box-shadow:6px 6px 0 var(--ink); }
+.lic-primary:disabled { opacity:.6; cursor:wait; }
+.lic-link { display:block; margin:14px auto 0; padding:4px 8px; border:0; background:none; color:#2c6cb0; font-size:.74rem; font-weight:800; letter-spacing:.05em; text-decoration:underline; cursor:pointer; }
+.lic-link:disabled { opacity:.5; }
+.lic-welcome-text { margin:0 0 4px; font-size:1.15rem; font-weight:800; text-align:center; }
+.lic-id-note { margin:0 0 14px; color:var(--muted); font-size:.7rem; font-weight:800; letter-spacing:.1em; text-align:center; }
+.licence-panel .status.bad { color:#c23a3a; font-weight:700; }
+.licence-chip { margin-top:10px; background:#e5f6ff; }
+@media(max-width:620px) {
+  .licence-body { grid-template-columns:96px 1fr; gap:11px; padding:12px; }
+  .licence-head b { font-size:.85rem; } .licence-head small { font-size:.46rem; }
+  .licence-fields { gap:8px 10px; } .licence-fields dd { font-size:.76rem; } .licence-fields .name dd { font-size:1rem; } .licence-fields .wide { padding-right:34px; }
+  .licence-seal { width:30px; height:30px; right:10px; top:8px; }
+  .signature { font-size:1rem; } .barcode { height:20px; }
+  .licence-panel { padding:16px; }
+}
