@@ -24,6 +24,7 @@
  *   L4  Talking to Firebase: issue, open, update name
  *   L5  The picture: helmet "photo" and the card
  *   L6  The screen: modes, buttons, startup
+ *   (and, at the end: the licence card shown as an overlay inside the open world)
  */
 
 // ============================================================================
@@ -210,16 +211,16 @@ function helmetSvg(idNo) {
 const lic = id => document.querySelector('#' + id);
 function setLicText(id, text) { const element = lic(id); if (element) element.textContent = text; }
 // Fills the card. Anything not known yet shows as a dash (or a placeholder while a new licence is being filled in).
-function renderLicenceCard(card) {
+function renderLicenceCard(card, scope = 'lic') { // scope picks which copy of the card to fill: 'lic' (licence screen) or 'ov' (overlay)
   const age = card.dob && parseDob(card.dob) ? ageFromDob(card.dob) : NaN;
-  setLicText('lic-name', card.name || '—');
-  setLicText('lic-dob', parseDob(card.dob) ? `${formatDob(card.dob)}${Number.isFinite(age) && age >= 0 ? `  (${age})` : ''}` : '—');
-  setLicText('lic-sex', SEX_LABELS[card.sex] || '—');
-  setLicText('lic-weight', card.weight ? `${card.weight} KG` : '—');
-  setLicText('lic-id', formatIdNo(card.idNo));
-  setLicText('lic-signature', card.name || '');
-  setLicText('lic-issued', card.issuedAt ? `ISSUED ${formatDob(new Date(card.issuedAt).toISOString().slice(0, 10))}` : 'NOT YET ISSUED');
-  const photo = lic('lic-photo'); if (photo && photo.dataset?.idNo !== card.idNo) { photo.innerHTML = helmetSvg(card.idNo); if (photo.dataset) photo.dataset.idNo = card.idNo || ''; }
+  setLicText(`${scope}-name`, card.name || '—');
+  setLicText(`${scope}-dob`, parseDob(card.dob) ? `${formatDob(card.dob)}${Number.isFinite(age) && age >= 0 ? `  (${age})` : ''}` : '—');
+  setLicText(`${scope}-sex`, SEX_LABELS[card.sex] || '—');
+  setLicText(`${scope}-weight`, card.weight ? `${card.weight} KG` : '—');
+  setLicText(`${scope}-id`, formatIdNo(card.idNo));
+  setLicText(`${scope}-signature`, card.name || '');
+  setLicText(`${scope}-issued`, card.issuedAt ? `ISSUED ${formatDob(new Date(card.issuedAt).toISOString().slice(0, 10))}` : 'NOT YET ISSUED');
+  const photo = lic(`${scope}-photo`); if (photo && photo.dataset?.idNo !== card.idNo) { photo.innerHTML = helmetSvg(card.idNo); if (photo.dataset) photo.dataset.idNo = card.idNo || ''; }
 }
 // While the form is being filled in, the card shows what has been typed so far.
 function renderDraftCard() {
@@ -238,7 +239,7 @@ let licenceMode = '', licenceWired = false, licenceNameTimer = 0, licenceNameSeq
 function setLicenceStatus(text, tone = '') { const status = lic('lic-status'); if (status) { status.textContent = text; status.className = `status ${tone}`.trim(); } }
 function setLicenceBusy(busy) { for (const id of ['lic-issue', 'lic-open', 'lic-have', 'lic-new', 'lic-continue']) { const button = lic(id); if (button) button.disabled = busy; } }
 function showLicenceScreen() {
-  ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.game.classList.add('hidden'); ui.leaderboardScreen?.classList.add('hidden');
+  exitWorldMode(); ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.game.classList.add('hidden'); ui.leaderboardScreen?.classList.add('hidden');
   ui.licenceScreen?.classList.remove('hidden');
 }
 // mode: 'create' (new licence form) | 'login' (I already own one) | 'welcome' (the finished licence + a button)
@@ -291,7 +292,8 @@ async function checkLicenceName(name) {
 function continueFromLicence() { // the licence's name becomes the menu's driver name
   const saved = loadLicence();
   if (saved) { ui.username.value = saved.name; saveDriverName(saved.name); }
-  showMenu(); renderMenuLicenceChip(); scheduleNameHint(0);
+  renderMenuLicenceChip(); scheduleNameHint(0);
+  if (typeof startPlaying === 'function') startPlaying(); else showMenu(); // the open world (world.js), or the old menu if world.js is missing
 }
 // Another driver wants to use this browser: forget this licence's sign-in (the licence itself stays safe in the database).
 function switchDriver() {
@@ -327,7 +329,7 @@ function wireLicenceScreen() {
 
 // Runs once when the page loads: decides which screen the player sees first.
 function startupScreen() {
-  if (!RANKED) { showMenu(); return; } // no API key: licences are switched off and the game opens at the menu
+  if (!RANKED) { if (typeof startPlaying === 'function') startPlaying(); else showMenu(); return; } // no API key: licences are switched off and the game starts straight away
   wireLicenceScreen();
   const saved = loadLicence();
   showLicenceScreen(); renderMenuLicenceChip();
@@ -335,3 +337,15 @@ function startupScreen() {
   if (saved) { startLoginMode(saved.idNo); setLicenceStatus('Enter your PIN to open your licence again on this browser.'); return; }
   startCreateMode();
 }
+
+// ---- The licence card as an overlay in the open world (tap the driver's name to open it) ----
+function licenceOverlayOpen() { const overlay = lic('licence-overlay'); return !!overlay && !overlay.classList.contains('hidden'); }
+function showLicenceOverlay() {
+  const card = loadLicence() || { name: cleanName(storageGet(NAME_KEY) || '') || 'DRIVER' };
+  renderLicenceCard(card, 'ov'); lic('licence-overlay').classList.remove('hidden');
+  const signOut = lic('ov-switch'); if (signOut) signOut.classList[RANKED ? 'remove' : 'add']('hidden'); // nothing to sign out of when licences are off
+  releaseControls();                                                                                    // the car coasts to a stop while the card is open
+}
+function hideLicenceOverlay() { lic('licence-overlay')?.classList.add('hidden'); }
+function toggleLicenceOverlay() { if (licenceOverlayOpen()) hideLicenceOverlay(); else showLicenceOverlay(); }
+function signOutFromWorld() { hideLicenceOverlay(); showLicenceScreen(); switchDriver(); } // the licence screen's "Not you?" path, from inside the game
