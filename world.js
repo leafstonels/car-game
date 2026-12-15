@@ -1,0 +1,460 @@
+/*
+ * ROAD RUMBLE — THE OPEN WORLD
+ * ============================================================================
+ * After the driver licence, the player spawns in a parking lot in an open city and drives around.
+ * This file holds the MAP (as plain data you can edit), the code that draws it, and the open-world mode.
+ *
+ * COORDINATES
+ *   x runs west -> east (left -> right on the map), z runs north -> south (top -> bottom).
+ *   The map is the rectangle x 0..width, z 0..depth. Units are the same as the cars (a car is 3.2 wide, 5.3 long).
+ *
+ * HOW TO CHANGE THE MAP
+ *   - Move or resize things in WORLD below (section W1). There are only roads, blocks, gates and the parking lot.
+ *   - Run worldProblems() in the browser console: it lists anything that overlaps, falls off the map,
+ *     or has an entrance that does not open onto a road. An empty list means the map is sound.
+ *   - A "block" is a plot of land. The parking lot is open ground inside a low wall. Every other block holds a
+ *     building (a solid placeholder for now: ARENA, HIDDEN GEMS, REPAIR FLOW, DEALERSHIP ...).
+ *   - A "gate" is an entry/exit (the diamonds on the sketch). Gates in a building are doors for the future;
+ *     gates in the parking lot are real openings in its wall.
+ *
+ * FILES: loaded after vehicles.js, before licence.js and game.js. Only DATA and pure helpers run when it loads;
+ * everything that touches the 3D scene runs later, when game.js calls enterWorld().
+ *
+ * SECTIONS
+ *   W1  The map (data)
+ *   W2  Geometry helpers: building rectangles, gates, parking bays, parked cars
+ *   W3  Collisions and the map checker
+ *   W4  Painting the ground (roads, markings, bays, gate diamonds)
+ *   W5  Building the 3D world
+ *   W6  The open-world mode: enter, leave, every frame
+ *   W7  The heads-up display (driver name, money, speed)
+ */
+
+// ============================================================================
+// W1 · THE MAP (data)
+// ============================================================================
+const WORLD = Object.freeze({
+  width: 444, depth: 288,        // the map rectangle
+  margin: 40,                    // grass drawn outside the boundary wall
+  setback: 4,                    // pavement between a block's edge and its building
+  texturePixelsPerUnit: 6,       // sharpness of the painted ground (higher = sharper, uses more memory)
+
+  // Roads. {x, z} is the top-left corner, w is the width (west-east) and d the depth (north-south).
+  roads: [
+    { id: 'main-street-north', x: 0, z: 98, w: 444, d: 26 },    // between the top row and the middle row
+    { id: 'main-street-south', x: 0, z: 222, w: 444, d: 26 },   // between the middle row and the bottom row
+    { id: 'arena-road', x: 180, z: 0, w: 26, d: 98 },           // between the arena and hidden gems
+    { id: 'east-road', x: 400, z: 0, w: 26, d: 98 },            // along the right edge of the top row
+    { id: 'west-avenue', x: 139, z: 124, w: 26, d: 164 },       // beside the repair shop and the parking lot, down to the bottom edge
+    { id: 'east-avenue', x: 309, z: 124, w: 26, d: 98 },        // between the parking lot and the dealership
+  ],
+
+  // Blocks (plots of land). `soon` marks a placeholder for a future feature. `height` is the building's height.
+  blocks: [
+    { id: 'arena', label: 'ARENA', soon: true, x: 0, z: 0, w: 180, d: 98, height: 14, color: '#c24d4d', roof: '#7e2f2f' },
+    { id: 'gems', label: 'HIDDEN GEMS', soon: true, x: 206, z: 0, w: 177, d: 98, height: 9, color: '#b8844f', roof: '#6f4a2a' },
+    { id: 'repair', label: 'REPAIR FLOW', soon: true, x: 0, z: 124, w: 139, d: 98, height: 8, color: '#6384a3', roof: '#3b4d5f' },
+    { id: 'parking', label: 'PARKING', type: 'lot', x: 165, z: 124, w: 144, d: 98 },
+    { id: 'dealership', label: 'DEALERSHIP', soon: true, x: 335, z: 124, w: 109, d: 98, height: 10, color: '#56b8b4', roof: '#2d7270' },
+    { id: 'shops-west', label: '', x: 0, z: 248, w: 139, d: 40, height: 7, color: '#9aa0a8', roof: '#5f656d' },
+    { id: 'shops-east', label: '', x: 165, z: 248, w: 279, d: 40, height: 7, color: '#a79d90', roof: '#665f55' },
+  ],
+
+  // Entries / exits (the diamonds on the sketch). face = which side of the block (N, E, S, W);
+  // t = how far along that side, from 0 (the north or west end) to 1 (the south or east end).
+  gates: [
+    { block: 'arena', face: 'S', t: .70 }, { block: 'arena', face: 'E', t: .73 },
+    { block: 'gems', face: 'W', t: .78 }, { block: 'gems', face: 'E', t: .78 },
+    { block: 'repair', face: 'E', t: .46 },
+    { block: 'parking', face: 'W', t: .5 }, { block: 'parking', face: 'E', t: .5 },
+    { block: 'dealership', face: 'W', t: .78 },
+  ],
+
+  // The parking lot. Bays are laid out in rows; each row is `bay.depth` deep and `open` is the side facing a drive aisle.
+  // Row z values are measured from the lot's north edge.
+  lot: {
+    block: 'parking',
+    gateWidth: 20,                                         // the opening in the lot's wall at each gate
+    wallThickness: 1.4,
+    bay: { width: 4.6, depth: 7, count: 27, firstX: 9.9 }, // 27 bays per row, starting 9.9 from the lot's west edge
+    rows: [
+      { z: 2, open: 'S' }, { z: 23, open: 'N' }, { z: 30, open: 'S' },   // north half
+      { z: 61, open: 'N' }, { z: 68, open: 'S' }, { z: 89, open: 'N' },  // south half
+    ],
+    spawn: { row: 2, col: 13 },                            // the bay the player starts in (the car faces the aisle)
+    parked: { count: 16, seed: 7 },                        // other cars parked at random (0 = an empty lot)
+  },
+});
+
+const WORLD_CAR_FOOTPRINT = Object.freeze({ offset: 1.05, radius: 1.7 }); // a car is treated as two circles, front and back
+const PARKED_CAR_COLOURS = ['#e0b83a', '#4aa36a', '#7a5ac8', '#d9d9d9', '#303a46', '#e07a3a', '#3a7ad9', '#c24d6a'];
+
+// ============================================================================
+// W2 · GEOMETRY HELPERS
+// ============================================================================
+function worldClamp(value, low, high) { return Math.max(low, Math.min(high, value)); }
+function blockById(id, world = WORLD) { return world.blocks.find(block => block.id === id); }
+// The footprint of a block's building: the block shrunk by the setback (the pavement in front of it).
+function buildingRect(block, world = WORLD) {
+  const inset = block.type === 'lot' ? 0 : world.setback;
+  return { x0: block.x + inset, x1: block.x + block.w - inset, z0: block.z + inset, z1: block.z + block.d - inset };
+}
+// Where a gate is: a point on the building's wall (or the lot's fence) and the direction pointing away from it.
+function gatePoint(gate, world = WORLD) {
+  const block = blockById(gate.block, world), r = buildingRect(block, world), width = r.x1 - r.x0, depth = r.z1 - r.z0;
+  if (gate.face === 'S') return { x: r.x0 + gate.t * width, z: r.z1, nx: 0, nz: 1 };
+  if (gate.face === 'N') return { x: r.x0 + gate.t * width, z: r.z0, nx: 0, nz: -1 };
+  if (gate.face === 'E') return { x: r.x1, z: r.z0 + gate.t * depth, nx: 1, nz: 0 };
+  return { x: r.x0, z: r.z0 + gate.t * depth, nx: -1, nz: 0 };
+}
+// Every parking bay: its rectangle, which way a car sits (angle 0 = nose south, PI = nose north) and its row/column.
+function lotBays(world = WORLD) {
+  const lot = world.lot, block = blockById(lot.block, world), bays = [];
+  lot.rows.forEach((row, rowIndex) => {
+    for (let col = 0; col < lot.bay.count; col++) {
+      const x = block.x + lot.bay.firstX + col * lot.bay.width, z = block.z + row.z;
+      bays.push({ row: rowIndex, col, x, z, w: lot.bay.width, d: lot.bay.depth, cx: x + lot.bay.width / 2, cz: z + lot.bay.depth / 2, open: row.open });
+    }
+  });
+  return bays;
+}
+// The player's starting pose: in the spawn bay, nose pointing out of the bay towards the aisle.
+function worldSpawn(world = WORLD) {
+  const spawn = world.lot.spawn, bay = lotBays(world).find(candidate => candidate.row === spawn.row && candidate.col === spawn.col);
+  return { x: bay.cx, z: bay.cz, angle: bay.open === 'S' ? 0 : Math.PI };
+}
+// Cars parked at random in the lot. A fixed seed means every player sees the same lot.
+function worldParkedCars(world = WORLD) {
+  const spawn = world.lot.spawn, count = world.lot.parked.count;
+  let seed = world.lot.parked.seed >>> 0;
+  const random = () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const free = lotBays(world).filter(bay => !(bay.row === spawn.row && Math.abs(bay.col - spawn.col) <= 2));  // keep the spawn bay and its neighbours clear
+  const cars = [];
+  while (cars.length < count && free.length) {
+    const bay = free.splice(Math.floor(random() * free.length), 1)[0];
+    const nosePointsOut = random() < .3;                                                   // most cars are parked nose-in
+    const towardsAisle = bay.open === 'S' ? 0 : Math.PI;
+    cars.push({ x: bay.cx, z: bay.cz, angle: nosePointsOut ? towardsAisle : towardsAisle + Math.PI, colour: PARKED_CAR_COLOURS[Math.floor(random() * PARKED_CAR_COLOURS.length)] });
+  }
+  return cars;
+}
+
+// ============================================================================
+// W3 · COLLISIONS AND THE MAP CHECKER
+// ============================================================================
+// Everything solid, as simple rectangles {x0, x1, z0, z1, kind}: buildings, the parking lot's wall (with gaps at the
+// gates), the boundary wall around the map, and the parked cars.
+function worldObstacleList(world = WORLD) {
+  const boxes = [], W = world.width, D = world.depth, thick = world.lot.wallThickness;
+  for (const block of world.blocks) if (block.type !== 'lot') boxes.push({ ...buildingRect(block, world), kind: 'building', id: block.id });
+  const lot = blockById(world.lot.block, world), L = buildingRect(lot, world);
+  const gaps = (face) => world.gates.filter(gate => gate.block === lot.id && gate.face === face).map(gate => gatePoint(gate, world).z)
+    .map(z => [z - world.lot.gateWidth / 2, z + world.lot.gateWidth / 2]).sort((a, b) => a[0] - b[0]);
+  boxes.push({ x0: L.x0, x1: L.x1, z0: L.z0, z1: L.z0 + thick, kind: 'lot-wall' }, { x0: L.x0, x1: L.x1, z0: L.z1 - thick, z1: L.z1, kind: 'lot-wall' });
+  for (const [face, x0, x1] of [['W', L.x0, L.x0 + thick], ['E', L.x1 - thick, L.x1]]) {
+    let from = L.z0 + thick;
+    for (const [a, b] of gaps(face)) { if (a > from) boxes.push({ x0, x1, z0: from, z1: a, kind: 'lot-wall' }); from = b; }
+    if (L.z1 - thick > from) boxes.push({ x0, x1, z0: from, z1: L.z1 - thick, kind: 'lot-wall' });
+  }
+  boxes.push({ x0: -4, x1: W + 4, z0: -4, z1: 0, kind: 'boundary' }, { x0: -4, x1: W + 4, z0: D, z1: D + 4, kind: 'boundary' },
+             { x0: -4, x1: 0, z0: -4, z1: D + 4, kind: 'boundary' }, { x0: W, x1: W + 4, z0: -4, z1: D + 4, kind: 'boundary' });
+  for (const car of worldParkedCars(world)) boxes.push({ x0: car.x - 1.75, x1: car.x + 1.75, z0: car.z - 2.85, z1: car.z + 2.85, kind: 'parked-car' });
+  return boxes;
+}
+const WORLD_OBSTACLES = worldObstacleList();
+
+// Pushes a car out of anything solid it overlaps and slows it by how head-on the hit was. Returns true if it hit something.
+function resolveWorldCollisions(car, obstacles = WORLD_OBSTACLES) {
+  const foot = WORLD_CAR_FOOTPRINT; let hit = false;
+  for (let pass = 0; pass < 3; pass++) {
+    let pushed = false; const fx = Math.sin(car.angle), fz = Math.cos(car.angle);
+    for (const offset of [foot.offset, -foot.offset]) {
+      const cx = car.x + fx * offset, cz = car.z + fz * offset;
+      for (const box of obstacles) {
+        const dx = cx - worldClamp(cx, box.x0, box.x1), dz = cz - worldClamp(cz, box.z0, box.z1), distance = Math.hypot(dx, dz);
+        if (distance >= foot.radius) continue;
+        let nx, nz, push;
+        if (distance > 1e-6) { nx = dx / distance; nz = dz / distance; push = foot.radius - distance; }
+        else { // the circle's centre is inside the box: leave by the nearest side
+          const west = cx - box.x0, east = box.x1 - cx, north = cz - box.z0, south = box.z1 - cz, least = Math.min(west, east, north, south);
+          [nx, nz] = least === west ? [-1, 0] : least === east ? [1, 0] : least === north ? [0, -1] : [0, 1]; push = least + foot.radius;
+        }
+        car.x += nx * push; car.z += nz * push; pushed = hit = true;
+        const along = fx * nx + fz * nz; // 1 = straight at the wall, 0 = scraping along it
+        if (car.speed * along < 0) car.speed *= 1 - along * along;
+      }
+    }
+    if (!pushed) break;
+  }
+  return hit;
+}
+function carOverlapsWorld(pose, obstacles = WORLD_OBSTACLES) { // true if a car at this pose would be inside something solid
+  const probe = { ...pose, speed: 0 }; const x = probe.x, z = probe.z; resolveWorldCollisions(probe, obstacles);
+  return Math.hypot(probe.x - x, probe.z - z) > 1e-6;
+}
+
+// Looks for mistakes in the map. An empty list means it is sound. (Run worldProblems() in the browser console.)
+function worldProblems(world = WORLD) {
+  const problems = [], inMap = r => r.x0 >= -1e-6 && r.z0 >= -1e-6 && r.x1 <= world.width + 1e-6 && r.z1 <= world.depth + 1e-6;
+  const rectOf = o => ({ x0: o.x, x1: o.x + o.w, z0: o.z, z1: o.z + o.d });
+  const overlap = (a, b) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > .01 && Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) > .01;
+  const roads = world.roads.map(r => ({ ...rectOf(r), id: r.id })), blocks = world.blocks.map(b => ({ ...rectOf(b), id: b.id }));
+  for (const r of roads) if (!inMap(r)) problems.push(`road "${r.id}" sticks out of the map`);
+  for (const b of blocks) if (!inMap(b)) problems.push(`block "${b.id}" sticks out of the map`);
+  for (let i = 0; i < blocks.length; i++) for (let j = i + 1; j < blocks.length; j++) if (overlap(blocks[i], blocks[j])) problems.push(`blocks "${blocks[i].id}" and "${blocks[j].id}" overlap`);
+  for (const b of blocks) for (const r of roads) if (overlap(b, r)) problems.push(`block "${b.id}" overlaps road "${r.id}"`);
+  if (!blockById(world.lot.block, world)) { problems.push(`the parking lot's block "${world.lot.block}" does not exist`); return problems; }
+  for (const gate of world.gates) {
+    if (!blockById(gate.block, world)) { problems.push(`a gate refers to a block that does not exist: "${gate.block}"`); continue; }
+    if (!(gate.t > 0 && gate.t < 1) || !'NESW'.includes(gate.face)) { problems.push(`gate on "${gate.block}" has a bad face or position`); continue; }
+    const p = gatePoint(gate, world); let opensOnRoad = false;     // walking straight out of the gate must reach a road
+    for (let d = 2; d <= 25 && !opensOnRoad; d += 1) { const x = p.x + p.nx * d, z = p.z + p.nz * d; opensOnRoad = roads.some(r => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1); }
+    if (!opensOnRoad) problems.push(`the ${gate.face} gate of "${gate.block}" does not open onto a road`);
+  }
+  const lot = world.lot, lotBlock = blockById(lot.block, world), bays = lotBays(world);
+  for (const row of lot.rows) if (row.z < 0 || row.z + lot.bay.depth > lotBlock.d) problems.push(`a parking row at z=${row.z} does not fit inside the lot`);
+  if (lot.bay.firstX < 0 || lot.bay.firstX + lot.bay.count * lot.bay.width > lotBlock.w) problems.push('the parking bays are wider than the lot');
+  const spawnBay = bays.find(bay => bay.row === lot.spawn.row && bay.col === lot.spawn.col);
+  if (!spawnBay) problems.push('the spawn bay does not exist');
+  else if (carOverlapsWorld(worldSpawn(world), worldObstacleList(world))) problems.push('the spawn point is inside something solid');
+  const parked = worldParkedCars(world);
+  if (parked.length < lot.parked.count) problems.push(`only ${parked.length} of ${lot.parked.count} parked cars fit`);
+  const W = lot.wallThickness;
+  for (const gate of world.gates.filter(g => g.block === lot.block)) { // a car must be able to drive through each lot gate
+    const p = gatePoint(gate, world), probe = { x: p.x, z: p.z, angle: Math.atan2(p.nx, p.nz), speed: 0 };
+    if (carOverlapsWorld(probe, worldObstacleList(world))) problems.push(`the ${gate.face} gate of the parking lot is blocked (${W} thick wall too close)`);
+  }
+  return problems;
+}
+
+// ============================================================================
+// W4 · PAINTING THE GROUND
+// ============================================================================
+// The whole ground (grass, pavement, roads, lane lines, crosswalks, parking bays, gate diamonds) is painted onto ONE
+// canvas, which becomes the floor texture. It only uses the 2D canvas API, so it also runs outside the game (for previews).
+function paintWorldGround(canvas, world = WORLD, ppu = world.texturePixelsPerUnit) {
+  const m = world.margin; canvas.width = Math.round((world.width + 2 * m) * ppu); canvas.height = Math.round((world.depth + 2 * m) * ppu);
+  const ctx = canvas.getContext('2d'), X = x => (x + m) * ppu, Z = z => (z + m) * ppu, S = n => n * ppu;
+  const fill = (x, z, w, d, colour) => { ctx.fillStyle = colour; ctx.fillRect(X(x), Z(z), S(w), S(d)); };
+  const C = { grass: '#6fae52', pavement: '#bdc0c4', sidewalk: '#cfd1d4', pad: '#939aa2', asphalt: '#3a4047', lot: '#353b41', line: '#f4f4f0', dash: '#f2c230' };
+
+  fill(-m, -m, world.width + 2 * m, world.depth + 2 * m, C.grass);
+  let seed = 12345; const random = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 9000; i++) { ctx.fillStyle = random() < .5 ? 'rgba(60,110,40,.35)' : 'rgba(150,200,110,.3)'; ctx.fillRect(random() * canvas.width, random() * canvas.height, S(.5), S(.5)); } // grass speckle
+  fill(0, 0, world.width, world.depth, C.pavement);
+
+  for (const block of world.blocks) {                                   // plots: pavement all round, a darker pad under the building
+    if (block.type === 'lot') { fill(block.x, block.z, block.w, block.d, C.lot); continue; }
+    fill(block.x, block.z, block.w, block.d, C.sidewalk); const r = buildingRect(block, world); fill(r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0, C.pad);
+  }
+  for (const road of world.roads) fill(road.x, road.z, road.w, road.d, C.asphalt);
+
+  const horizontal = world.roads.filter(r => r.w > r.d), vertical = world.roads.filter(r => r.d >= r.w), eps = .01;
+  const junctions = []; // where a vertical road meets (or touches) a horizontal one
+  for (const v of vertical) for (const h of horizontal) {
+    if (v.x < h.x - eps || v.x + v.w > h.x + h.w + eps || v.z > h.z + h.d + eps || v.z + v.d < h.z - eps) continue;
+    junctions.push({ v, h, x0: v.x, x1: v.x + v.w, z0: h.z, z1: h.z + h.d });
+  }
+  ctx.lineCap = 'butt';
+  for (const road of world.roads) {                                     // solid white edge lines
+    ctx.fillStyle = C.line; const t = .3;
+    if (road.w > road.d) { ctx.fillRect(X(road.x), Z(road.z + 1), S(road.w), S(t)); ctx.fillRect(X(road.x), Z(road.z + road.d - 1 - t), S(road.w), S(t)); }
+    else { ctx.fillRect(X(road.x + 1), Z(road.z), S(t), S(road.d)); ctx.fillRect(X(road.x + road.w - 1 - t), Z(road.z), S(t), S(road.d)); }
+  }
+  ctx.fillStyle = C.dash;                                               // dashed yellow centre lines (the dashes on the sketch)
+  for (const road of world.roads) {
+    const along = road.w > road.d, from = along ? road.x : road.z, to = along ? road.x + road.w : road.z + road.d, centre = along ? road.z + road.d / 2 : road.x + road.w / 2;
+    for (let p = from + 2; p < to - 3; p += 8) {
+      const mid = p + 2, inJunction = junctions.some(j => along ? (j.h === road && mid > j.x0 - 3 && mid < j.x1 + 3) : (j.v === road && mid > j.z0 - 3 && mid < j.z1 + 3));
+      if (inJunction) continue;
+      if (along) ctx.fillRect(X(p), Z(centre - .2), S(4), S(.4)); else ctx.fillRect(X(centre - .2), Z(p), S(.4), S(4));
+    }
+  }
+  for (const j of junctions) fill(j.x0, j.z0, j.x1 - j.x0, j.z1 - j.z0, C.asphalt); // a clean junction: no lines through it
+  const zebra = (x0, z0, x1, z1, stripesAlongX) => {                    // pedestrian crossing: white stripes across the road
+    ctx.fillStyle = C.line;
+    if (stripesAlongX) for (let z = z0 + .6; z < z1 - .5; z += 1.8) ctx.fillRect(X(x0), Z(z), S(x1 - x0), S(.9));
+    else for (let x = x0 + .6; x < x1 - .5; x += 1.8) ctx.fillRect(X(x), Z(z0), S(.9), S(z1 - z0));
+  };
+  for (const j of junctions) {
+    if (j.v.z < j.z0 - eps) zebra(j.x0, j.z0 - 6.5, j.x1, j.z0 - 3, false);
+    if (j.v.z + j.v.d > j.z1 + eps) zebra(j.x0, j.z1 + 3, j.x1, j.z1 + 6.5, false);
+    if (j.h.x < j.x0 - eps) zebra(j.x0 - 6.5, j.z0, j.x0 - 3, j.z1, true);
+    if (j.h.x + j.h.w > j.x1 + eps) zebra(j.x1 + 3, j.z0, j.x1 + 6.5, j.z1, true);
+  }
+
+  const lotBlock = blockById(world.lot.block, world), bay = world.lot.bay;   // parking bays
+  ctx.fillStyle = C.line;
+  for (const row of world.lot.rows) for (let col = 0; col <= bay.count; col++) ctx.fillRect(X(lotBlock.x + bay.firstX + col * bay.width - .12), Z(lotBlock.z + row.z), S(.24), S(bay.depth));
+  for (const row of world.lot.rows) ctx.fillRect(X(lotBlock.x + bay.firstX), Z(lotBlock.z + (row.open === 'S' ? row.z : row.z + bay.depth - .24)), S(bay.count * bay.width), S(.24));
+  ctx.strokeStyle = 'rgba(244,244,240,.55)'; ctx.lineWidth = S(.3);       // arrows along the central aisle
+  const aisleZ = lotBlock.z + 49;
+  for (let x = lotBlock.x + 18; x < lotBlock.x + lotBlock.w - 14; x += 22) {
+    const dir = (Math.round((x - lotBlock.x) / 22) % 2) ? 1 : -1;
+    ctx.beginPath(); ctx.moveTo(X(x - 3 * dir), Z(aisleZ)); ctx.lineTo(X(x + 3 * dir), Z(aisleZ)); ctx.moveTo(X(x + 1.5 * dir), Z(aisleZ - 1.5)); ctx.lineTo(X(x + 3 * dir), Z(aisleZ)); ctx.lineTo(X(x + 1.5 * dir), Z(aisleZ + 1.5)); ctx.stroke();
+  }
+  ctx.fillStyle = '#2f6fb5'; ctx.fillRect(X(lotBlock.x + 6), Z(lotBlock.z + 41), S(6), S(6));     // "P" signs by the gates
+  ctx.fillRect(X(lotBlock.x + lotBlock.w - 12), Z(lotBlock.z + 51), S(6), S(6));
+  ctx.fillStyle = '#fff'; ctx.font = `800 ${S(5)}px Arial`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('P', X(lotBlock.x + 9), Z(lotBlock.z + 44.3)); ctx.fillText('P', X(lotBlock.x + lotBlock.w - 9), Z(lotBlock.z + 54.3));
+
+  for (const gate of world.gates) {                                     // gate diamonds: the entry / exit markers
+    const p = gatePoint(gate, world), lotGate = gate.block === world.lot.block, back = lotGate ? 0 : 2.4;
+    const cx = X(p.x + p.nx * back), cz = Z(p.z + p.nz * back), size = S(4.2);
+    ctx.save(); ctx.translate(cx, cz); ctx.rotate(Math.PI / 4);
+    ctx.shadowColor = 'rgba(255,214,76,.9)'; ctx.shadowBlur = S(2.5); ctx.fillStyle = '#ffd64c'; ctx.fillRect(-size / 2, -size / 2, size, size);
+    ctx.shadowBlur = 0; ctx.lineWidth = S(.35); ctx.strokeStyle = '#10151f'; ctx.strokeRect(-size / 2, -size / 2, size, size);
+    ctx.fillStyle = '#10151f'; ctx.fillRect(-size * .16, -size * .16, size * .32, size * .32); ctx.restore();
+  }
+  return canvas;
+}
+
+// ============================================================================
+// W5 · BUILDING THE 3D WORLD
+// ============================================================================
+// The map is built once, the first time the player enters the world, and kept in worldGroup (hidden while in the arena).
+let worldGroup = null, worldBuilt = false, sunHome = null;
+
+function worldBox(group, [w, h, d], colour, [x, y, z], { metalness = .05, roughness = .8, cast = true } = {}) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: colour, roughness, metalness }));
+  mesh.position.set(x, y, z); mesh.castShadow = cast; mesh.receiveShadow = true; group.add(mesh); return mesh;
+}
+// A big name board that always faces the camera, e.g. "ARENA / COMING SOON".
+function makeSign(title, subtitle) {
+  const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 168;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'rgba(16,21,31,.92)'; ctx.beginPath(); ctx.roundRect(4, 4, 504, 160, 26); ctx.fill();
+  ctx.lineWidth = 6; ctx.strokeStyle = '#ffd64c'; ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.font = '800 58px Arial'; ctx.fillText(title, 256, subtitle ? 62 : 84);
+  if (subtitle) { ctx.fillStyle = '#ffd64c'; ctx.font = '800 30px Arial'; ctx.fillText(subtitle, 256, 122); }
+  const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
+}
+
+function buildWorldScene() {
+  if (worldBuilt) return; worldBuilt = true;
+  worldGroup = new THREE.Group(); worldGroup.visible = false; scene.add(worldGroup);
+  sunHome = { position: sun.position.clone(), target: sun.target.position.clone() };
+
+  // the ground: one big plane carrying the painted texture (roads, markings, bays, diamonds)
+  const canvas = document.createElement('canvas'); paintWorldGround(canvas);
+  const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(WORLD.width + 2 * WORLD.margin, WORLD.depth + 2 * WORLD.margin), new THREE.MeshStandardMaterial({ map: texture, roughness: .95, metalness: 0 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.set(WORLD.width / 2, 0, WORLD.depth / 2); ground.receiveShadow = true; worldGroup.add(ground);
+
+  // buildings (solid placeholders for now), with a roof edge, a band of dark windows, doors at the gates and a name board
+  for (const block of WORLD.blocks) {
+    if (block.type === 'lot') continue;
+    const r = buildingRect(block), w = r.x1 - r.x0, d = r.z1 - r.z0, cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, h = block.height;
+    worldBox(worldGroup, [w, h, d], block.color, [cx, h / 2, cz]);
+    worldBox(worldGroup, [w + 1.2, 1.2, d + 1.2], block.roof, [cx, h + .6, cz]);
+    worldBox(worldGroup, [w + .3, Math.max(1.8, h * .22), d + .3], '#243040', [cx, h * .5, cz], { metalness: .35, roughness: .3, cast: false });
+    if (block.label) {
+      const sign = makeSign(block.label, block.soon ? 'COMING SOON' : ''), width = Math.min(30, Math.max(18, w * .2));
+      sign.scale.set(width, width * 168 / 512, 1); sign.position.set(cx, h + 7, cz); worldGroup.add(sign);
+    }
+  }
+  for (const gate of WORLD.gates) {                                      // doors + a canopy over each building entrance
+    if (blockById(gate.block).type === 'lot') continue;
+    const p = gatePoint(gate), sideways = gate.face === 'E' || gate.face === 'W';
+    worldBox(worldGroup, sideways ? [.5, 6.4, 9] : [9, 6.4, .5], '#10151f', [p.x + p.nx * .25, 3.2, p.z + p.nz * .25]);
+    worldBox(worldGroup, sideways ? [3.4, .5, 11] : [11, .5, 3.4], '#ffd64c', [p.x + p.nx * 1.7, 6.9, p.z + p.nz * 1.7]);
+  }
+
+  // walls: the parking lot's low wall (open at its gates) and the boundary wall around the whole map
+  for (const box of WORLD_OBSTACLES) {
+    if (box.kind === 'lot-wall') worldBox(worldGroup, [box.x1 - box.x0, 1.2, box.z1 - box.z0], '#dcd8cc', [(box.x0 + box.x1) / 2, .6, (box.z0 + box.z1) / 2]);
+    else if (box.kind === 'boundary') worldBox(worldGroup, [box.x1 - box.x0, 2.6, box.z1 - box.z0], '#c9c4b6', [(box.x0 + box.x1) / 2, 1.3, (box.z0 + box.z1) / 2]);
+  }
+  const lotRect = buildingRect(blockById(WORLD.lot.block));
+  for (const gate of WORLD.gates.filter(g => g.block === WORLD.lot.block)) {   // yellow posts either side of each lot gate
+    const p = gatePoint(gate), wallX = p.nx < 0 ? lotRect.x0 + WORLD.lot.wallThickness / 2 : lotRect.x1 - WORLD.lot.wallThickness / 2;
+    for (const side of [-1, 1]) worldBox(worldGroup, [1.8, 3, 1.8], '#f2c230', [wallX, 1.5, p.z + side * (WORLD.lot.gateWidth / 2 + .9)]);
+  }
+
+  // the other cars parked in the lot (the same model as the player's car, in other colours)
+  for (const parked of worldParkedCars()) {
+    const model = new THREE.Group(); VEHICLE_MODELS.car.build(model, { body: parked.colour, accent: '#dbeaf2' });
+    model.position.set(parked.x, 0, parked.z); model.rotation.y = parked.angle; worldGroup.add(model);
+  }
+}
+
+// ============================================================================
+// W6 · THE OPEN-WORLD MODE
+// ============================================================================
+// worldMode (declared in game.js) is true while the player is in the open world. The player's car is state.cars.p1.
+let worldMoney = 0, worldHudWired = false;
+const worldEl = id => document.querySelector('#' + id);
+
+// The world is much bigger than the arena, so the fog, the camera range and the shadows are widened for it.
+function setWorldSceneSettings(on) {
+  scene.fog.near = on ? 90 : 37; scene.fog.far = on ? 280 : 110; camera.far = on ? 340 : 190; camera.updateProjectionMatrix();
+  const size = on ? 2048 : 1024, area = on ? 70 : 5, shadowCamera = sun.shadow.camera;
+  if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  shadowCamera.left = -area; shadowCamera.right = area; shadowCamera.top = area; shadowCamera.bottom = -area; shadowCamera.far = on ? 220 : 500; shadowCamera.updateProjectionMatrix();
+  if (!on && sunHome) { sun.position.copy(sunHome.position); sun.target.position.copy(sunHome.target); sun.target.updateMatrixWorld(); }
+}
+function followSun(car) { // the sun (and its shadows) travel with the player
+  sun.position.set(car.x + 24, 35, car.z + 18); sun.target.position.set(car.x, 0, car.z); sun.target.updateMatrixWorld();
+}
+
+function enterWorld() {
+  buildWorldScene(); wireWorldHud();
+  worldMode = true; role = null; releaseControls();
+  for (const screen of [ui.licenceScreen, ui.menu, ui.join, ui.leaderboardScreen]) screen?.classList.add('hidden');
+  ui.game.classList.remove('hidden'); ui.game.classList.add('world-mode');
+  arenaGroup.visible = false; worldGroup.visible = true; if (carModels.p2) carModels.p2.visible = false;
+  setWorldSceneSettings(true);
+  const spawn = worldSpawn(); state = createRoundState('waiting');
+  state.cars.p1 = makeCar('p1', spawn.x, spawn.z, spawn.angle, vehicleById('car')); // the basic car
+  ensureCarModel('p1', state.cars.p1); carModels.p1.visible = true;
+  renderWorldHud(); fitRenderer(); followLocalCar(1000); // a big step makes the camera start right behind the car
+}
+function leaveWorld() {
+  if (!worldMode) return; worldMode = false;
+  ui.game.classList.remove('world-mode'); if (typeof hideLicenceOverlay === 'function') hideLicenceOverlay();
+  if (worldGroup) worldGroup.visible = false; arenaGroup.visible = true; if (carModels.p2) carModels.p2.visible = true;
+  setWorldSceneSettings(false); state = createRoundState('waiting');
+}
+// Where to go after the licence: the open world. (Add #arena to the page address to open the old 1v1 menu instead.)
+function startPlaying() {
+  if (location.hash === '#arena') { showMenu(); return; }
+  enterWorld();
+}
+
+// Runs every frame while in the world: drive, collide with the map, follow with the camera, draw.
+function worldFrame(dt) {
+  const car = state.cars.p1;
+  drive(car, localInput(), dt, Date.now());
+  resolveWorldCollisions(car);
+  car.x = worldClamp(car.x, 1, WORLD.width - 1); car.z = worldClamp(car.z, 1, WORLD.depth - 1);
+  const model = carModels.p1; model.position.set(car.x, 0, car.z); model.rotation.y = car.angle;
+  followLocalCar(dt); followSun(car); updateWorldHud(car);
+  renderer.render(scene, camera);
+}
+
+// ============================================================================
+// W7 · THE HEADS-UP DISPLAY
+// ============================================================================
+// Top-left: driver name (tap it to see the licence). Top-right: money. Bottom-right: speed (the same readout the arena uses).
+function formatMoney(amount) { return '$' + Math.round(amount).toLocaleString('en-US'); }
+function setMoney(amount) { worldMoney = Math.max(0, amount); renderWorldHud(); } // for the future: earnings, purchases
+function worldDriver() { // who is driving: the saved licence, or a plain "DRIVER" when licences are off
+  const licence = typeof loadLicence === 'function' ? loadLicence() : null;
+  return licence || { name: cleanName(storageGet(NAME_KEY) || '') || 'DRIVER' };
+}
+function renderWorldHud() {
+  const driver = worldDriver(), name = worldEl('world-driver-name'), photo = worldEl('world-driver-photo'), money = worldEl('money');
+  if (name) name.textContent = driver.name;
+  if (photo && typeof helmetSvg === 'function') photo.innerHTML = helmetSvg(driver.idNo);
+  if (money) money.textContent = formatMoney(worldMoney).slice(1);
+}
+function updateWorldHud(car) { setText(ui.speed, Math.round(Math.abs(car.speed) * 10)); }
+function wireWorldHud() {
+  if (worldHudWired) return; worldHudWired = true;
+  const on = (id, type, handler) => worldEl(id)?.addEventListener(type, handler);
+  on('world-driver', 'click', () => { if (typeof toggleLicenceOverlay === 'function') toggleLicenceOverlay(); });
+  on('ov-close', 'click', () => hideLicenceOverlay()); on('ov-backdrop', 'click', () => hideLicenceOverlay());
+  on('ov-switch', 'click', () => signOutFromWorld());
+  window.addEventListener('keydown', event => { if (event.key === 'Escape' && typeof licenceOverlayOpen === 'function' && licenceOverlayOpen()) hideLicenceOverlay(); });
+}
