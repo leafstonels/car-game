@@ -8,6 +8,7 @@
  *   index.html .... the page          styles.css .... how it looks
  *   vehicles.js ... every vehicle's stats and abilities (edit this to rebalance the game)
  *   licence.js .... the driver licence start screen (sign-up, sign-in with licence number + PIN)
+ *   world.js ...... the open world: the map (roads, parking lot, blocks) as editable data, and driving around it
  *   game.js ....... this file: everything else
  *
  * WHERE TO CHANGE WHAT
@@ -17,6 +18,8 @@
  *   How driving, boost, jump, shooting and damage work ... section 13
  *   Health bars, cooldown rings, countdown, result screen ... section 16
  *   The driver licence screen (fields, weight range, helmet colours, ages) ... licence.js
+ *   The map: roads, parking lot, building plots, entrances, spawn point ... world.js (section W1)
+ *   The 1v1 arena's own code (kept for the future arena building): sections 08-16. Open the page with #arena on the end to try it.
  *   Hosting, joining, rematch (PLAY AGAIN), leaving the room ... section 11
  *   Keyboard and mouse controls ... section 18
  *
@@ -306,6 +309,7 @@ let lastP2ShotSeq = 0;        // host: last guest shot already processed
 let p2LastShotAt = 0;         // host: when that shot arrived (host clock)
 let netMs = 0;                // smoothed Firebase write latency shown in the HUD
 let lastNetworkError = -1e9;
+let worldMode = false;        // true while the player is in the open world (world.js); false in the 1v1 arena
 let guestReplay = false;      // guest: has pressed PLAY AGAIN this round
 let reportedShells = new Set();   // guest: host shells already judged against our car (each is judged once)
 let hiddenShells = new Set();     // guest: shells that hit us, so they stop being drawn
@@ -595,10 +599,11 @@ scene.add(new THREE.HemisphereLight('#f4fcff', '#3d542b', 2.8));
 const sun = new THREE.DirectionalLight('#fff2c9', 2.6);
 sun.position.set(24, 35, 18); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); scene.add(sun);
 
+const arenaGroup = new THREE.Group(); scene.add(arenaGroup); // everything that belongs to the 1v1 arena (hidden while in the open world)
 function sceneMesh(shape, color, x = 0, y = 0, z = 0, materialOptions = {}) {
   const material = new THREE.MeshStandardMaterial({ color, roughness: .75, ...materialOptions });
   const mesh = new THREE.Mesh(shape, material);
-  mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh);
+  mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; arenaGroup.add(mesh);
   return mesh;
 }
 const grass = sceneMesh(new THREE.PlaneGeometry(140, 100), '#72ae55'); grass.rotation.x = -Math.PI / 2;
@@ -610,7 +615,7 @@ barrier(0, -22.5, 76, 1); barrier(0, 22.5, 76, 1); barrier(-37.5, 0, 1, 46); bar
 for (const [x, z] of [[-32,-17],[32,-17],[-32,17],[32,17]]) sceneMesh(new THREE.ConeGeometry(.75, 2.5, 16), '#ff7748', x, 1.25, z);
 for (const z of [-15, 15]) {
   const pad = sceneMesh(new THREE.CircleGeometry(3.4, 32), '#202a32', 0, .08, z); pad.rotation.x = -Math.PI / 2;
-  const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({length:33}, (_,i) => new THREE.Vector3(Math.cos(i/32*Math.PI*2)*3.35,.11,z+Math.sin(i/32*Math.PI*2)*3.35))), new THREE.LineBasicMaterial({ color: z < 0 ? '#38a6d8' : '#fa5959' })); scene.add(ring);
+  const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({length:33}, (_,i) => new THREE.Vector3(Math.cos(i/32*Math.PI*2)*3.35,.11,z+Math.sin(i/32*Math.PI*2)*3.35))), new THREE.LineBasicMaterial({ color: z < 0 ? '#38a6d8' : '#fa5959' })); arenaGroup.add(ring);
 }
 
 function makeLabel(text, color) {
@@ -764,10 +769,12 @@ function validatePlayer(target) {
   return name;
 }
 function releaseControls() { for (const key of Object.keys(keys)) keys[key] = false; fireHeld = false; clearActions(); }
-function showLeaderboard() { ui.licenceScreen?.classList.add('hidden'); ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.leaderboardScreen?.classList.remove('hidden'); }
-function showMenu() { releaseControls(); ui.licenceScreen?.classList.add('hidden'); ui.leaderboardScreen?.classList.add('hidden'); refreshMyStats(); ui.join.classList.add('hidden'); ui.game.classList.add('hidden'); ui.menu.classList.remove('hidden'); }
-function showJoin() { ui.licenceScreen?.classList.add('hidden'); ui.menu.classList.add('hidden'); ui.join.classList.remove('hidden'); }
-function showGame() { releaseControls(); ui.licenceScreen?.classList.add('hidden'); ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.game.classList.remove('hidden'); ui.roomDisplay.textContent = room; fitRenderer(); }
+// Leaving the open world (world.js) whenever one of the arena's screens is shown.
+function exitWorldMode() { if (worldMode && typeof leaveWorld === 'function') leaveWorld(); }
+function showLeaderboard() { exitWorldMode(); ui.licenceScreen?.classList.add('hidden'); ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.leaderboardScreen?.classList.remove('hidden'); }
+function showMenu() { exitWorldMode(); releaseControls(); ui.licenceScreen?.classList.add('hidden'); ui.leaderboardScreen?.classList.add('hidden'); refreshMyStats(); ui.join.classList.add('hidden'); ui.game.classList.add('hidden'); ui.menu.classList.remove('hidden'); }
+function showJoin() { exitWorldMode(); ui.licenceScreen?.classList.add('hidden'); ui.menu.classList.add('hidden'); ui.join.classList.remove('hidden'); }
+function showGame() { exitWorldMode(); releaseControls(); ui.licenceScreen?.classList.add('hidden'); ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.game.classList.remove('hidden'); ui.roomDisplay.textContent = room; fitRenderer(); }
 function updateRoomList() {
   const query = cleanName(ui.hostSearch.value).toLowerCase();
   const filtered = roomListCache.filter(item => item.meta.hostName.toLowerCase().includes(query));
@@ -1005,6 +1012,7 @@ function clearActions() { pendingActions.boost = false; pendingActions.jump = fa
 function localInput() { return { up: !!keys.w, down: !!keys.s, left: !!keys.a, right: !!keys.d, fire: fireHeld, boost: takeAction('boost'), jump: takeAction('jump'), sentAt: Date.now() }; }
 function canControl() { return state.match.status === 'match'; }
 function clampToArena(car) {
+  if (worldMode) return; // the open world has its own, much bigger boundary (world.js)
   car.x = clamp(car.x, -CONFIG.arena.halfWidth + 2, CONFIG.arena.halfWidth - 2);
   car.z = clamp(car.z, -CONFIG.arena.halfDepth + 2, CONFIG.arena.halfDepth - 2);
 }
@@ -1384,6 +1392,7 @@ function fitRenderer() { const box = gameCanvas.getBoundingClientRect(); if (box
 function gameLoop(now) {
   requestAnimationFrame(gameLoop); // scheduled first so one bad frame can never freeze the game
   const dt = Math.min(.04, (now - lastFrame) / 1000); lastFrame = now;
+  if (worldMode) { worldFrame(dt); return; } // the open world (world.js)
   if (!role) return; // in the menu there is nothing to simulate or draw
   refreshRemoteDisplay();
   if (state.match.status !== 'match') clearActions(); // a Shift/F press during the countdown must not fire at 'GO!'
@@ -1437,7 +1446,7 @@ function isTyping(event) {
   return !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 }
 window.addEventListener('keydown', event => {
-  if (isTyping(event) || !gameScreenActive()) return;
+  if (isTyping(event) || !gameScreenActive() || (typeof licenceOverlayOpen === 'function' && licenceOverlayOpen())) return; // (the licence card overlay pauses the controls)
   const key = String(event.key || '').toLowerCase();
   if (DRIVE_KEYS.includes(key)) { event.preventDefault(); keys[key] = true; }
   else if (key === 'shift' && !event.repeat) pendingActions.boost = true;                 // Left Shift: boost
