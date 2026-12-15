@@ -181,6 +181,9 @@
           <canvas id="game" aria-label="Road Rumble arena"></canvas>
           <div id="countdown" class="countdown hidden"></div>
           <div id="game-notice" class="game-notice hidden"></div>
+          <button id="world-driver" class="world-driver" type="button" aria-label="Show my driver licence"><span id="world-driver-photo" class="world-driver-photo"></span><span id="world-driver-name" class="world-driver-name">DRIVER</span></button>
+          <div id="world-money" class="world-money" aria-label="Money"><span class="world-money-sign">$</span><strong id="money">0</strong></div>
+          <p id="world-hint" class="world-hint">W A S D · DRIVE</p>
           <div class="speed-hud"><small>SPEED</small><strong id="speed">0</strong><span>KM/H</span></div>
           <div class="hud-rings">
             <div id="cooldown" class="cooldown hidden" data-name="FIRE" role="img" aria-label="Weapon cooldown"><span id="cooldown-label">READY</span></div>
@@ -203,9 +206,35 @@
           <button id="fullscreen-button" type="button">FULLSCREEN</button>
         </footer>
       </section>
+      <div id="licence-overlay" class="licence-overlay hidden" role="dialog" aria-modal="true" aria-label="Driver licence">
+        <div id="ov-backdrop" class="overlay-backdrop"></div>
+        <div class="overlay-box">
+          <div class="licence-card">
+            <div class="licence-head"><b>ROAD RUMBLE</b><small>DRIVER LICENCE · VEHICLE COMBAT</small></div>
+            <div class="licence-stripe"></div>
+            <div class="licence-body">
+              <div id="ov-photo" class="licence-photo"></div>
+              <div class="licence-seal" aria-hidden="true"></div>
+              <dl class="licence-fields">
+                <div class="wide name"><dt>DRIVER NAME</dt><dd id="ov-name">—</dd></div>
+                <div><dt>DATE OF BIRTH (AGE)</dt><dd id="ov-dob">—</dd></div>
+                <div><dt>SEX</dt><dd id="ov-sex">—</dd></div>
+                <div><dt>WEIGHT</dt><dd id="ov-weight">—</dd></div>
+                <div><dt>ID NO</dt><dd id="ov-id">—</dd></div>
+              </dl>
+            </div>
+            <div class="licence-foot"><span id="ov-signature" class="signature"></span><span id="ov-issued" class="issued"></span><span class="barcode" aria-hidden="true"></span></div>
+          </div>
+          <div class="overlay-actions">
+            <button id="ov-close" class="lic-primary" type="button">CLOSE</button>
+            <button id="ov-switch" class="lic-link" type="button">Sign out / use a different licence</button>
+          </div>
+        </div>
+      </div>
     </main>
     <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
     <script src="vehicles.js"></script>
+    <script src="world.js"></script>
     <script src="licence.js"></script>
     <script src="game.js"></script>
   </body>
