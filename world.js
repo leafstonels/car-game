@@ -28,6 +28,8 @@
  *   W5  Building the 3D world
  *   W6  The open-world mode: enter, leave, every frame
  *   W7  The heads-up display (driver name, money, speed)
+ *
+ * The dealership (its showroom, its shop screen, and what the player owns) is in dealership.js.
  */
 
 // ============================================================================
@@ -55,7 +57,7 @@ const WORLD = Object.freeze({
     { id: 'gems', label: 'HIDDEN GEMS', soon: true, x: 206, z: 0, w: 177, d: 98, height: 9, color: '#b8844f', roof: '#6f4a2a' },
     { id: 'repair', label: 'REPAIR FLOW', soon: true, x: 0, z: 124, w: 139, d: 98, height: 8, color: '#6384a3', roof: '#3b4d5f' },
     { id: 'parking', label: 'PARKING', type: 'lot', x: 165, z: 124, w: 144, d: 98 },
-    { id: 'dealership', label: 'DEALERSHIP', soon: true, x: 335, z: 124, w: 109, d: 98, height: 10, color: '#56b8b4', roof: '#2d7270' },
+    { id: 'dealership', label: 'DEALERSHIP', x: 335, z: 124, w: 109, d: 98, height: 10, color: '#26427a', roof: '#16264a' },
     { id: 'shops-west', label: '', x: 0, z: 248, w: 139, d: 40, height: 7, color: '#9aa0a8', roof: '#5f656d' },
     { id: 'shops-east', label: '', x: 165, z: 248, w: 279, d: 40, height: 7, color: '#a79d90', roof: '#665f55' },
   ],
@@ -69,6 +71,11 @@ const WORLD = Object.freeze({
     { block: 'parking', face: 'W', t: .5 }, { block: 'parking', face: 'E', t: .5 },
     { block: 'dealership', face: 'W', t: .78 },
   ],
+
+  // The dealership's drive-in showroom: a bay cut into the building at its west gate. Driving far enough in opens the shop.
+  // doorWidth/depth = size of the bay, enterDepth = how far in (from the door) the car must be, exitDistance = where you reappear
+  // outside the door after shopping (pointing away from the building). Keep it above ~11 so the chase camera starts outside the wall.
+  dealership: { block: 'dealership', doorWidth: 12, depth: 10, enterDepth: 5, exitDistance: 12.5 },
 
   // The parking lot. Bays are laid out in rows; each row is `bay.depth` deep and `open` is the side facing a drive aisle.
   // Row z values are measured from the lot's north edge.
@@ -106,6 +113,26 @@ function gatePoint(gate, world = WORLD) {
   if (gate.face === 'N') return { x: r.x0 + gate.t * width, z: r.z0, nx: 0, nz: -1 };
   if (gate.face === 'E') return { x: r.x1, z: r.z0 + gate.t * depth, nx: 1, nz: 0 };
   return { x: r.x0, z: r.z0 + gate.t * depth, nx: -1, nz: 0 };
+}
+// The dealership building: its solid parts (the building with the showroom bay cut out of it), the bay itself and its door.
+function dealershipGeometry(world = WORLD) {
+  const cfg = world.dealership; if (!cfg) return null;
+  const block = blockById(cfg.block, world), gate = world.gates.find(g => g.block === cfg.block && g.face === 'W'); if (!block || !gate) return null;
+  const r = buildingRect(block, world), p = gatePoint(gate, world), half = cfg.doorWidth / 2;
+  const bay = { x0: r.x0, x1: r.x0 + cfg.depth, z0: p.z - half, z1: p.z + half };
+  const solids = [
+    { x0: r.x0, x1: r.x1, z0: r.z0, z1: bay.z0 },   // north of the bay
+    { x0: r.x0, x1: r.x1, z0: bay.z1, z1: r.z1 },   // south of the bay
+    { x0: bay.x1, x1: r.x1, z0: bay.z0, z1: bay.z1 }, // behind the bay
+  ];
+  return { rect: r, door: p, bay, solids, enterX: bay.x0 + cfg.enterDepth };
+}
+function inShowroom(car, world = WORLD) { // true once a car is far enough inside the showroom bay
+  const g = dealershipGeometry(world); return !!g && car.x >= g.enterX && car.x <= g.bay.x1 && car.z >= g.bay.z0 && car.z <= g.bay.z1;
+}
+function dealershipExitPose(world = WORLD) { // outside the door, nose pointing away from the building
+  const g = dealershipGeometry(world), d = world.dealership.exitDistance;
+  return { x: g.door.x + g.door.nx * d, z: g.door.z + g.door.nz * d, angle: Math.atan2(g.door.nx, g.door.nz) };
 }
 // Every parking bay: its rectangle, which way a car sits (angle 0 = nose south, PI = nose north) and its row/column.
 function lotBays(world = WORLD) {
@@ -146,7 +173,12 @@ function worldParkedCars(world = WORLD) {
 // gates), the boundary wall around the map, and the parked cars.
 function worldObstacleList(world = WORLD) {
   const boxes = [], W = world.width, D = world.depth, thick = world.lot.wallThickness;
-  for (const block of world.blocks) if (block.type !== 'lot') boxes.push({ ...buildingRect(block, world), kind: 'building', id: block.id });
+  for (const block of world.blocks) {
+    if (block.type === 'lot') continue;
+    const dealer = world.dealership?.block === block.id ? dealershipGeometry(world) : null;   // the dealership has a hollow showroom bay
+    if (dealer) for (const solid of dealer.solids) boxes.push({ ...solid, kind: 'building', id: block.id });
+    else boxes.push({ ...buildingRect(block, world), kind: 'building', id: block.id });
+  }
   const lot = blockById(world.lot.block, world), L = buildingRect(lot, world);
   const gaps = (face) => world.gates.filter(gate => gate.block === lot.id && gate.face === face).map(gate => gatePoint(gate, world).z)
     .map(z => [z - world.lot.gateWidth / 2, z + world.lot.gateWidth / 2]).sort((a, b) => a[0] - b[0]);
@@ -165,7 +197,7 @@ const WORLD_OBSTACLES = worldObstacleList();
 
 // Pushes a car out of anything solid it overlaps and slows it by how head-on the hit was. Returns true if it hit something.
 function resolveWorldCollisions(car, obstacles = WORLD_OBSTACLES) {
-  const foot = WORLD_CAR_FOOTPRINT; let hit = false;
+  const foot = car.footprint || WORLD_CAR_FOOTPRINT; let hit = false; // a car can carry its own (a tank is bigger)
   for (let pass = 0; pass < 3; pass++) {
     let pushed = false; const fx = Math.sin(car.angle), fz = Math.cos(car.angle);
     for (const offset of [foot.offset, -foot.offset]) {
@@ -217,6 +249,17 @@ function worldProblems(world = WORLD) {
   const spawnBay = bays.find(bay => bay.row === lot.spawn.row && bay.col === lot.spawn.col);
   if (!spawnBay) problems.push('the spawn bay does not exist');
   else if (carOverlapsWorld(worldSpawn(world), worldObstacleList(world))) problems.push('the spawn point is inside something solid');
+  const dealer = dealershipGeometry(world);
+  if (world.dealership && !dealer) problems.push('the dealership needs a block with a west gate');
+  if (dealer) {
+    const obstacles = worldObstacleList(world), inside = { x: dealer.enterX + 1, z: (dealer.bay.z0 + dealer.bay.z1) / 2, angle: Math.PI / 2, speed: 0 };
+    if (dealer.bay.z0 <= dealer.rect.z0 || dealer.bay.z1 >= dealer.rect.z1) problems.push('the dealership showroom bay does not fit inside the building');
+    if (carOverlapsWorld(inside, obstacles)) problems.push('a car cannot reach the inside of the dealership showroom');
+    const out = dealershipExitPose(world);
+    if (carOverlapsWorld(out, obstacles)) problems.push('the spot where the player reappears outside the dealership is blocked');
+    if (!roads.some(r => out.x >= r.x0 && out.x <= r.x1 && out.z >= r.z0 && out.z <= r.z1)) problems.push('the dealership exit spot is not on a road');
+    if (inShowroom(out, world)) problems.push('the dealership exit spot would open the shop again straight away');
+  }
   const parked = worldParkedCars(world);
   if (parked.length < lot.parked.count) problems.push(`only ${parked.length} of ${lot.parked.count} parked cars fit`);
   const W = lot.wallThickness;
@@ -345,6 +388,7 @@ function buildWorldScene() {
   // buildings (solid placeholders for now), with a roof edge, a band of dark windows, doors at the gates and a name board
   for (const block of WORLD.blocks) {
     if (block.type === 'lot') continue;
+    if (block.id === WORLD.dealership?.block && typeof buildDealershipBuilding === 'function') { buildDealershipBuilding(worldGroup, block, dealershipGeometry()); continue; } // dealership.js
     const r = buildingRect(block), w = r.x1 - r.x0, d = r.z1 - r.z0, cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, h = block.height;
     worldBox(worldGroup, [w, h, d], block.color, [cx, h / 2, cz]);
     worldBox(worldGroup, [w + 1.2, 1.2, d + 1.2], block.roof, [cx, h + .6, cz]);
@@ -356,6 +400,7 @@ function buildWorldScene() {
   }
   for (const gate of WORLD.gates) {                                      // doors + a canopy over each building entrance
     if (blockById(gate.block).type === 'lot') continue;
+    if (gate.block === WORLD.dealership?.block && typeof buildDealershipBuilding === 'function') continue; // the showroom has its own doorway
     const p = gatePoint(gate), sideways = gate.face === 'E' || gate.face === 'W';
     worldBox(worldGroup, sideways ? [.5, 6.4, 9] : [9, 6.4, .5], '#10151f', [p.x + p.nx * .25, 3.2, p.z + p.nz * .25]);
     worldBox(worldGroup, sideways ? [3.4, .5, 11] : [11, .5, 3.4], '#ffd64c', [p.x + p.nx * 1.7, 6.9, p.z + p.nz * 1.7]);
@@ -383,7 +428,7 @@ function buildWorldScene() {
 // W6 · THE OPEN-WORLD MODE
 // ============================================================================
 // worldMode (declared in game.js) is true while the player is in the open world. The player's car is state.cars.p1.
-let worldMoney = 0, worldHudWired = false;
+let worldMoney = 0, worldHudWired = false, showroomLock = false; // showroomLock: the car is still in the showroom after leaving the shop
 const worldEl = id => document.querySelector('#' + id);
 
 // The world is much bigger than the arena, so the fog, the camera range and the shadows are widened for it.
@@ -405,10 +450,24 @@ function enterWorld() {
   ui.game.classList.remove('hidden'); ui.game.classList.add('world-mode');
   arenaGroup.visible = false; worldGroup.visible = true; if (carModels.p2) carModels.p2.visible = false;
   setWorldSceneSettings(true);
-  const spawn = worldSpawn(); state = createRoundState('waiting');
-  state.cars.p1 = makeCar('p1', spawn.x, spawn.z, spawn.angle, vehicleById('car')); // the basic car
-  ensureCarModel('p1', state.cars.p1); carModels.p1.visible = true;
-  renderWorldHud(); fitRenderer(); followLocalCar(1000); // a big step makes the camera start right behind the car
+  state = createRoundState('waiting'); showroomLock = false;
+  if (typeof garageBegin === 'function') garageBegin();   // dealership.js: load what the player owns and their money
+  placePlayerCar(worldSpawn());
+  renderWorldHud(); fitRenderer();
+}
+// Puts the player's car at a pose: the vehicle they have equipped (the basic car if there is no garage), in their paint.
+function placePlayerCar(pose) {
+  const vehicle = vehicleById(typeof garageEquipped === 'function' ? garageEquipped() : 'car');
+  const car = makeCar('p1', pose.x, pose.z, pose.angle, vehicle); car.footprint = vehicle.worldFootprint || null;
+  state.cars.p1 = car; ensureCarModel('p1', car); carModels.p1.visible = true;
+  carModels.p1.position.set(car.x, 0, car.z); carModels.p1.rotation.y = car.angle;
+  followLocalCar(1000); // a big step makes the camera start right behind the car
+}
+// The garage changed (it finished loading, or something was equipped): swap the car where it stands, if it is a different one.
+function applyGarageToWorldCar() {
+  if (!worldMode || !state?.cars?.p1 || (typeof dealershipOpen === 'function' && dealershipOpen())) return;
+  const car = state.cars.p1;
+  if (car.vehicle !== garageEquipped() || (carModels.p1?.userData.paintKey || '') !== garagePaintFor(garageEquipped())) placePlayerCar({ x: car.x, z: car.z, angle: car.angle });
 }
 function leaveWorld() {
   if (!worldMode) return; worldMode = false;
@@ -424,13 +483,18 @@ function startPlaying() {
 
 // Runs every frame while in the world: drive, collide with the map, follow with the camera, draw.
 function worldFrame(dt) {
+  if (typeof dealershipOpen === 'function' && dealershipOpen()) return; // the shop is open: the world waits (and is not drawn)
   const car = state.cars.p1;
-  drive(car, localInput(), dt, Date.now());
+  const input = localInput(); input.boost = false; input.jump = false; // special abilities come later, from the repair flow
+  drive(car, input, dt, Date.now());
   resolveWorldCollisions(car);
   car.x = worldClamp(car.x, 1, WORLD.width - 1); car.z = worldClamp(car.z, 1, WORLD.depth - 1);
   const model = carModels.p1; model.position.set(car.x, 0, car.z); model.rotation.y = car.angle;
   followLocalCar(dt); followSun(car); updateWorldHud(car);
+  if (typeof animateDealership === 'function') animateDealership(dt);
   renderer.render(scene, camera);
+  if (!inShowroom(car)) showroomLock = false;                          // driving into the showroom opens the shop
+  else if (!showroomLock && typeof openDealership === 'function' && !(typeof licenceOverlayOpen === 'function' && licenceOverlayOpen())) { showroomLock = true; openDealership(); }
 }
 
 // ============================================================================
