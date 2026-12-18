@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#10151f" />
     <title>Road Rumble — 1v1 Car Combat</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Anton&family=Instrument+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -231,10 +234,37 @@
           </div>
         </div>
       </div>
+      <div id="dealership" class="dealership hidden" role="dialog" aria-modal="true" aria-label="Dealership">
+        <div class="dl-name" id="dl-name" aria-hidden="true">RUMBLE</div>
+        <canvas id="dl-canvas" aria-label="3D car. Drag to turn it."></canvas>
+        <header class="dl-top">
+          <button id="dl-back" class="dl-back" type="button">&lsaquo; Back to the street</button>
+          <p id="dl-model" class="dl-model">RUMBLE CAR</p>
+          <div class="dl-balance"><small>Balance</small><strong id="dl-money">$0</strong></div>
+        </header>
+        <button id="dl-prev" class="dl-arrow dl-prev" type="button" aria-label="Previous car">&lsaquo;</button>
+        <button id="dl-next" class="dl-arrow dl-next" type="button" aria-label="Next car">&rsaquo;</button>
+        <p id="dl-hint" class="dl-hint">Drag to turn the car</p>
+        <footer class="dl-bottom">
+          <div class="dl-info">
+            <p id="dl-desc" class="dl-desc"></p>
+            <div id="dl-dock" class="dl-dock" data-mode="details">
+              <dl id="dl-specs" class="dl-specs"></dl>
+              <div id="dl-paints" class="dl-paints" role="radiogroup" aria-label="Paint colour"></div>
+            </div>
+          </div>
+          <div class="dl-actions">
+            <button id="dl-paint-toggle" class="dl-paint-toggle" type="button" aria-pressed="false"><i></i><span>Paint</span></button>
+            <button id="dl-buy" class="dl-buy" type="button">Buy</button>
+          </div>
+          <p id="dl-note" class="dl-note" aria-live="polite"></p>
+        </footer>
+      </div>
     </main>
     <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
     <script src="vehicles.js"></script>
     <script src="world.js"></script>
+    <script src="dealership.js"></script>
     <script src="licence.js"></script>
     <script src="game.js"></script>
   </body>
