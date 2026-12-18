@@ -31,6 +31,8 @@
  *        leapSpeed .......... forward kick, as a multiple of topSpeed
  *        dodgesShots ........ true: shells fly underneath while it is in the air. (When the jumper is the
  *                             guest, the guest's own screen decides whether a shell hit, so timing a jump works.)
+ *   worldFootprint (optional)  how much room it takes up in the open world: two circles, `offset` from the
+ *                             centre (front and back) and `radius` each. Leave out for a normal car (offset 1.05, radius 1.7).
  *   model ................... which 3D model to draw: 'car', 'tank' or 'roadster'
  *   paint ................... colours per side (p1 = host, p2 = guest): body + window/turret accent
  *
@@ -67,6 +69,7 @@ const VEHICLES = Object.freeze([
     turnRate: 1.6,
     hitRadius: 3.0,
     shellScale: 1.9,
+    worldFootprint: { offset: 0.6, radius: 2.4 },
     model: 'tank',
     paint: {
       p1: { body: '#2e86ab', accent: '#a9d6e8' },
@@ -84,6 +87,7 @@ const VEHICLES = Object.freeze([
     turnRate: 2.35,
     hitRadius: 2.3,
     shellScale: 1.15,
+    worldFootprint: { offset: 1.1, radius: 1.65 },
     boost: { durationMs: 1500, cooldownMs: 5000, speedMultiplier: 1.7 },
     jump: { durationMs: 900, cooldownMs: 10000, height: 3.2, leapSpeed: 1.4, dodgesShots: true },
     model: 'roadster',
