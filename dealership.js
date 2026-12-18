@@ -1,7 +1,7 @@
 /*
  * ROAD RUMBLE — THE DEALERSHIP
  * ============================================================================
- * Drive into the RECEPTION entrance of the dealership on the east side of the map and the shop opens. You can buy cars, repaint them and choose
+ * Drive into the dealership on the east side of the map, onto its gold platform, and the shop opens. You can buy cars, repaint them and choose
  * which one you drive. When you leave, you reappear outside the door, pointing away from the building.
  *
  * The shop is a full-screen page that opens on top of the game (it is not a different web address). That way you stay
@@ -338,11 +338,14 @@ function closeDealership() {
 // ============================================================================
 // D5 · THE DEALERSHIP (3D): a small building on an open forecourt
 // ============================================================================
-// Like the reference photo: a glass SHOWROOM on the left with cars on show behind the glass, and a RECEPTION wing on the right:
-// a lounge that opens onto the showroom, and a reception hall you drive into to shop. Around it: a low border, a sidewalk, a hedge, trees and cars for sale.
+// Like the reference photo: a glass SHOWROOM on the left with cars on show behind the glass, and a RECEPTION wing on the right.
+// You drive in through the reception doorway, across the lobby and into the showroom, up to the gold platform in the middle: that opens the shop. Around it: a low border, a sidewalk, a hedge, trees and cars for sale.
 // The layout is data in world.js (WORLD.dealership); this code only draws it. The collision boxes come from the same data.
-let dealershipRoofCar = null;
-function animateDealership(dt) { if (dealershipRoofCar) dealershipRoofCar.rotation.y += dt * .5; }
+let dealershipRoofCar = null, dealerGold = null, dealerClock = 0;
+function animateDealership(dt) { // the roof car turns, and the gold platform glows softly
+  if (dealershipRoofCar) dealershipRoofCar.rotation.y += dt * .5;
+  if (dealerGold) { dealerClock += dt; dealerGold.emissiveIntensity = .75 + .3 * Math.sin(dealerClock * 2.4); }
+}
 
 function dlTextTexture(width, height, draw) { // paints a small canvas and turns it into a texture
   const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; draw(canvas.getContext('2d'), width, height);
@@ -364,16 +367,18 @@ function paintDealershipGround(ctx, X, Z, S, world) {
   for (const [a, b] of gaps.W || []) rect(block.x, a, f.x0 + 1, b, '#aeb3b9');                                  // driveways cut through the sidewalk
   for (const [a, b] of gaps.S || []) rect(a, f.z1 - 1, b, block.z + block.d, '#aeb3b9');
   const p = geo.planter; rect(p.x0 - .3, p.z0 - .3, p.x1 + .3, p.z1 + .3, '#8a8f98'); rect(p.x0, p.z0, p.x1, p.z1, '#6fae52');                  // the hedge strip
-  const bay = geo.bay; rect(bay.x0 - 7, bay.z0, bay.x0, bay.z1, '#b9bec5');                                      // a paved apron in front of the reception doorway
+  const door = geo.door; rect(door.x - 7, door.z0, door.x, door.z1, '#b9bec5');                                  // a paved apron in front of the doorway
 }
 function buildDealershipBuilding(group, block, geo) {
-  const cfg = WORLD.dealership, S = geo.showroom, W = geo.reception, bay = geo.bay, f = geo.forecourt, navy = block.color, roofColour = block.roof, trim = '#c8ced8';
+  const cfg = WORLD.dealership, S = geo.showroom, W = geo.reception, door = geo.door, L = geo.lobby, O = geo.office, P = geo.platform, I = geo.interior, T = DEALER_WALL, f = geo.forecourt, navy = block.color, roofColour = block.roof, trim = '#c8ced8';
   const rb = (r, y0, y1, colour, options) => worldBox(group, [r.x1 - r.x0, y1 - y0, r.z1 - r.z0], colour, [(r.x0 + r.x1) / 2, (y0 + y1) / 2, (r.z0 + r.z1) / 2], options);
   const grow = (r, n) => ({ x0: r.x0 - n, x1: r.x1 + n, z0: r.z0 - n, z1: r.z1 + n });
+  const frame = (r, y0, y1, colour, thick, options) => { for (const strip of [{ x0: r.x0, x1: r.x1, z0: r.z0, z1: r.z0 + thick }, { x0: r.x0, x1: r.x1, z0: r.z1 - thick, z1: r.z1 }, { x0: r.x0, x1: r.x0 + thick, z0: r.z0, z1: r.z1 }, { x0: r.x1 - thick, x1: r.x1, z0: r.z0, z1: r.z1 }]) rb(strip, y0, y1, colour, options); };  // an outline only, so the ceiling stays clear
   const tinted = new THREE.MeshStandardMaterial({ color: '#7fb4e6', roughness: .08, metalness: .5, emissive: '#2a5a96', emissiveIntensity: .55 });
   const clear = new THREE.MeshStandardMaterial({ color: '#b6dcf7', roughness: .05, metalness: .3, transparent: true, opacity: .2, depthWrite: false });
   const lamp = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#fff6d8', emissiveIntensity: 1.4 });
   const glassBox = (w, h, d, material, x, y, z) => { const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material); mesh.position.set(x, y, z); group.add(mesh); return mesh; };
+  const pot = (x, z, size = 1) => { worldBox(group, [.9 * size, .8 * size, .9 * size], '#d9d4c7', [x, .4 * size, z], { cast: false }); const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(.9 * size, 1), new THREE.MeshStandardMaterial({ color: '#3f8f3a', roughness: 1, flatShading: true })); leaves.position.set(x, 1.5 * size, z); leaves.castShadow = true; group.add(leaves); };
   const bandSign = (text, width, height, x, y, z, letters) => { // a long black name board on a wall facing west, like "VALLEY MOTORS" in the photo
     const board = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({ map: dlTextTexture(2048, Math.round(2048 * height / width), (ctx, w, h) => {
       ctx.fillStyle = '#0c1018'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `800 ${Math.round(h * .62)}px Arial`; if ('letterSpacing' in ctx) ctx.letterSpacing = `${Math.round(h * .16)}px`; ctx.fillText(text, w / 2, h / 2 + 2); }) }));
@@ -395,70 +400,73 @@ function buildDealershipBuilding(group, block, geo) {
   // ---- cars for sale on the forecourt ----
   for (const car of geo.cars) { const model = makeVehicleModel(vehicleById(car.vehicle), 'p1', '', car.colour); model.position.set(car.x, 0, car.z); model.rotation.y = car.angle; group.add(model); }
 
-  // ---- the SHOWROOM: glass front, cars on show inside ----
-  const sLen = S.z1 - S.z0, sMid = (S.z0 + S.z1) / 2, sH = S.height;
-  rb({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z1 }, 0, .12, '#e8ecf0', { cast: false, roughness: .25, metalness: .2 });                         // polished floor
-  rb({ x0: S.x1 - .8, x1: S.x1, z0: S.z0, z1: S.z1 }, 0, sH, navy);                                                                           // back wall
-  rb({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z0 + .8 }, 0, sH, navy); rb({ x0: S.x0, x1: W.x0, z0: S.z1 - .8, z1: S.z1 }, 0, sH, navy);            // side walls (the south one stops where the lounge begins: the showroom is open to it)
-  rb({ x0: W.x0, x1: W.x1, z0: S.z1 - .8, z1: S.z1 }, sH, W.height, navy);                                                                     // the wall above that opening
-  rb({ x0: S.x0, x1: S.x0 + .8, z0: S.z0, z1: S.z1 }, 0, .9, navy); rb({ x0: S.x0, x1: S.x0 + .8, z0: S.z0, z1: S.z1 }, 5.4, sH, navy);       // plinth and header
-  glassBox(.15, 4.5, sLen - 1.6, clear, S.x0 + .4, 3.15, sMid);                                                                                // the glass
-  for (let z = S.z0 + 6; z < S.z1 - 1; z += 6) worldBox(group, [.35, 4.5, .35], trim, [S.x0 + .3, 3.15, z], { metalness: .6, roughness: .3, cast: false }); // silver frames
-  rb(grow({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z1 }, .6), sH, sH + .8, roofColour);                                                           // roof
-  rb(grow({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z1 }, .3), sH - .35, sH, trim, { metalness: .6, roughness: .3, cast: false });                 // silver edge
+  // ---- the building: one big interior (showroom + lobby), a gold platform in the middle, display cars near the glass ----
+  const sLen = S.z1 - S.z0, sMid = (S.z0 + S.z1) / 2, sH = S.height, wH = W.height, inner = '#eceff3';
+  const tiles = (w, dd) => { const tex = dlTextTexture(128, 128, (ctx) => { ctx.fillStyle = '#eef1f4'; ctx.fillRect(0, 0, 128, 128); ctx.fillStyle = '#dde3ea'; ctx.fillRect(0, 0, 64, 64); ctx.fillRect(64, 64, 64, 64); });
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(w / 6, dd / 6); return new THREE.MeshStandardMaterial({ map: tex, roughness: .22, metalness: .15 }); };
+  const floor = r => { const w = r.x1 - r.x0, dd = r.z1 - r.z0, mesh = new THREE.Mesh(new THREE.BoxGeometry(w, .12, dd), tiles(w, dd)); mesh.position.set((r.x0 + r.x1) / 2, .06, (r.z0 + r.z1) / 2); mesh.receiveShadow = true; group.add(mesh); };
+  floor({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z1 }); floor(L);
+  // outer walls
+  rb({ x0: S.x1 - T, x1: S.x1, z0: S.z0, z1: S.z1 }, 0, sH, navy); rb({ x0: S.x1 - T, x1: S.x1, z0: L.z0, z1: L.z1 }, 0, wH, navy);                    // east wall
+  rb({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z0 + T }, 0, sH, navy);                                                                                  // north wall
+  rb({ x0: S.x0, x1: W.x0, z0: S.z1 - T, z1: S.z1 }, 0, sH, navy);                                                                                  // south wall, west of the lobby
+  rb({ x0: W.x0, x1: W.x1, z0: S.z1 - T, z1: S.z1 }, sH, wH, navy);                                                                                 // the wall above the opening between showroom and lobby
+  rb(O, 0, wH, navy); glassBox(.3, 3, O.z1 - O.z0 - 2, tinted, W.x0 - .05, 2.3, (O.z0 + O.z1) / 2);                                                  // the office to the south
+  // light inner lining, a dark stripe, and backlit panels
+  rb({ x0: S.x0 + T, x1: S.x1 - T, z0: S.z0 + T, z1: S.z0 + T + .1 }, 0, sH - .2, inner, { cast: false, roughness: .5 });
+  rb({ x0: S.x1 - T - .1, x1: S.x1 - T, z0: S.z0 + T, z1: S.z1 }, 0, sH - .2, inner, { cast: false, roughness: .5 }); rb({ x0: S.x1 - T - .1, x1: S.x1 - T, z0: L.z0, z1: L.z1 }, 0, wH - .2, inner, { cast: false, roughness: .5 });
+  rb({ x0: L.x0 + T, x1: S.x1 - T, z0: L.z1 - .1, z1: L.z1 }, 0, wH - .2, inner, { cast: false, roughness: .5 });
+  rb({ x0: S.x0 + T, x1: S.x1 - T, z0: S.z0 + T, z1: S.z0 + T + .14 }, .9, 1.3, navy, { cast: false }); rb({ x0: S.x1 - T - .14, x1: S.x1 - T, z0: S.z0 + T, z1: L.z1 }, .9, 1.3, navy, { cast: false });
+  const backlight = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#e8f2ff', emissiveIntensity: .85 });
+  for (const z of [142, 156, 170]) { const panel = new THREE.Mesh(new THREE.BoxGeometry(.08, 3, 9), backlight); panel.position.set(S.x1 - T - .16, 3.6, z); group.add(panel); }
+  { const panel = new THREE.Mesh(new THREE.BoxGeometry(.08, 2.6, 6), backlight); panel.position.set(S.x1 - T - .16, 3.4, (I.desk.z0 + I.desk.z1) / 2); group.add(panel); }  // behind the desk
+  // the glass front of the showroom and the lounge
+  rb({ x0: S.x0, x1: S.x0 + T, z0: S.z0, z1: S.z1 }, 0, .9, navy); rb({ x0: S.x0, x1: S.x0 + T, z0: S.z0, z1: S.z1 }, 5.4, sH, navy);                  // plinth and header
+  glassBox(.15, 4.5, sLen - 1.6, clear, S.x0 + .4, 3.15, sMid);
+  for (let z = S.z0 + 6; z < S.z1 - 1; z += 6) worldBox(group, [.35, 4.5, .35], trim, [S.x0 + .3, 3.15, z], { metalness: .6, roughness: .3, cast: false });
+  rb({ x0: W.x0, x1: W.x0 + T, z0: L.z0, z1: door.z0 }, 0, .9, navy); rb({ x0: W.x0, x1: W.x0 + T, z0: L.z0, z1: door.z0 }, 5.4, wH, navy);        // lounge front: plinth, header
+  glassBox(.15, 4.5, door.z0 - L.z0 - .4, clear, W.x0 + .4, 3.15, (L.z0 + door.z0) / 2);
+  for (const z of [L.z0 + .3, door.z0 - .3]) worldBox(group, [.35, 4.5, .35], trim, [W.x0 + .3, 3.15, z], { metalness: .6, roughness: .3, cast: false });
+  rb({ x0: W.x0, x1: W.x0 + .9, z0: door.z0, z1: door.z1 }, door.height, wH, navy);                                                                // the beam over the doorway
+  worldBox(group, [.5, .3, door.z1 - door.z0 + .6], trim, [W.x0 - .05, door.height - .1, door.z], { metalness: .6, roughness: .3, cast: false });
+  rb({ x0: door.x - .5, x1: door.x + 8, z0: door.z - 2, z1: door.z + 2 }, .12, .15, '#243a73', { cast: false });                                       // entrance mat
+  // ceilings (white, seen from inside), roofs, silver edges, ceiling lights
+  const ceiling = (r, top) => { const mesh = new THREE.Mesh(new THREE.BoxGeometry(r.x1 - r.x0, .12, r.z1 - r.z0), new THREE.MeshBasicMaterial({ color: '#e9ecf1' })); mesh.position.set((r.x0 + r.x1) / 2, top - .06, (r.z0 + r.z1) / 2); group.add(mesh); };   // (flat bright: sunlight cannot reach a ceiling)
+  ceiling({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z1 }, sH); ceiling(L, wH);
+  rb(grow({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z1 }, .6), sH, sH + .8, roofColour); frame(grow({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z1 }, .3), sH - .35, sH, trim, .3, { metalness: .6, roughness: .3, cast: false });
+  rb(grow(W, .6), wH, wH + .8, roofColour); frame(grow(L, .25), wH - .7, wH - .35, trim, .3, { metalness: .6, roughness: .3, cast: false });
   for (let z = S.z0 + 5; z < S.z1; z += 7) { const light = new THREE.Mesh(new THREE.BoxGeometry(S.x1 - S.x0 - 6, .1, .5), lamp); light.position.set((S.x0 + S.x1) / 2, sH - .08, z); group.add(light); }
-  const onShow = [['roadster', '#d62f2f'], ['car', '#2c6fe0'], ['roadster', '#ecebe6']];                                                       // the display cars, turned a little to show off their shape
-  onShow.forEach(([id, colour], i) => {
-    const z = S.z0 + (i + .5) * sLen / onShow.length, stand = new THREE.Mesh(new THREE.CylinderGeometry(4.3, 4.5, .3, 40), new THREE.MeshStandardMaterial({ color: '#f2f4f7', metalness: .35, roughness: .35 }));
-    stand.position.set(S.x0 + 9, .27, z); stand.castShadow = true; group.add(stand);
-    const model = makeVehicleModel(vehicleById(id), 'p1', '', colour); model.position.set(S.x0 + 9, .42, z); model.rotation.y = -Math.PI / 2 + (i - 1) * .55; group.add(model);
+  for (let z = L.z0 + 4; z < L.z1; z += 6) { const light = new THREE.Mesh(new THREE.BoxGeometry(S.x1 - W.x0 - 6, .1, .5), lamp); light.position.set((W.x0 + S.x1) / 2, wH - .08, z); group.add(light); }
+  // the display cars on their stands, turned a little to show off their shape
+  const onShow = [['roadster', '#d62f2f'], ['car', '#2c6fe0'], ['roadster', '#ecebe6']];
+  I.stands.forEach((stand, i) => {
+    const [id, colour] = onShow[i % onShow.length], disc = new THREE.Mesh(new THREE.CylinderGeometry(4.3, 4.5, .3, 40), new THREE.MeshStandardMaterial({ color: '#f2f4f7', metalness: .35, roughness: .35 }));
+    disc.position.set(stand.x, .27, stand.z); disc.castShadow = true; group.add(disc);
+    const model = makeVehicleModel(vehicleById(id), 'p1', '', colour); model.position.set(stand.x, .42, stand.z); model.rotation.y = -Math.PI / 2 + (i - 1) * .55; group.add(model);
   });
-  bandSign('DEALERSHIP', sLen - 3, 1.5, S.x0 - .03, 6.2, sMid);                                                                                // name board over the glass
-  const tower = new THREE.MeshStandardMaterial({ map: dlTextTexture(128, 640, (ctx, w, hh) => {                                                // the tower sign on the roof corner
+  // the GOLD PLATFORM: drive onto it to open the shop
+  dealerGold = new THREE.MeshStandardMaterial({ color: '#f2c14e', metalness: .3, roughness: .35, emissive: '#c99400', emissiveIntensity: .75 });
+  const goldDisc = new THREE.Mesh(new THREE.CylinderGeometry(P.radius, P.radius + .15, .14, 56), dealerGold); goldDisc.position.set(P.x, .19, P.z); goldDisc.receiveShadow = true; group.add(goldDisc);
+  const goldInner = new THREE.Mesh(new THREE.CylinderGeometry(P.radius - .8, P.radius - .8, .02, 56), new THREE.MeshStandardMaterial({ color: '#ffe08a', metalness: .3, roughness: .3, emissive: '#e0a800', emissiveIntensity: .6 })); goldInner.position.set(P.x, .275, P.z); group.add(goldInner);
+  const goldRing = new THREE.Mesh(new THREE.TorusGeometry(P.radius + .1, .09, 8, 72), new THREE.MeshBasicMaterial({ color: '#ffe08a' })); goldRing.rotation.x = Math.PI / 2; goldRing.position.set(P.x, .28, P.z); group.add(goldRing);
+  const glowFloor = new THREE.Mesh(new THREE.PlaneGeometry(P.radius * 3.4, P.radius * 3.4), new THREE.MeshBasicMaterial({ map: srPoolTexture(), color: '#ffcf5a', transparent: true, opacity: .4, blending: THREE.AdditiveBlending, depthWrite: false }));
+  glowFloor.rotation.x = -Math.PI / 2; glowFloor.position.set(P.x, .16, P.z); group.add(glowFloor);
+  // reception desk, lounge, plants
+  const d = I.desk, deskMid = (d.z0 + d.z1) / 2;
+  rb(d, 0, 1.1, '#243a73'); rb(grow(d, .25), 1.1, 1.22, '#f4f6f9', { metalness: .3, roughness: .25 });
+  const glow = new THREE.Mesh(new THREE.BoxGeometry(.06, .1, d.z1 - d.z0 - .6), new THREE.MeshStandardMaterial({ color: '#ffd64c', emissive: '#ffd64c', emissiveIntensity: 1.2 })); glow.position.set(d.x0 - .03, .7, deskMid); group.add(glow);
+  rb({ x0: 411.3, x1: 418.2, z0: L.z0 + 1.2, z1: door.z0 - .6 }, .12, .16, '#243a73', { cast: false });                                               // rug
+  for (const s of I.sofas) { rb(s, 0, .8, '#c24d4d'); rb({ x0: s.x0, x1: s.x0 + .6, z0: s.z0, z1: s.z1 }, .8, 1.7, '#a63e3e'); rb({ x0: s.x0, x1: s.x1, z0: s.z0, z1: s.z0 + .4 }, .8, 1.2, '#a63e3e'); rb({ x0: s.x0, x1: s.x1, z0: s.z1 - .4, z1: s.z1 }, .8, 1.2, '#a63e3e'); }
+  rb(I.table, 0, .45, '#2a3550'); rb(grow(I.table, .1), .45, .55, '#f4f6f9', { metalness: .3, roughness: .25 });
+  for (const p of I.plants) pot(p.x, p.z, 1.2);
+  bandSign('DEALERSHIP', sLen - 3, 1.5, S.x0 - .03, 6.2, sMid);                                                                                      // name board over the glass
+  const tower = new THREE.MeshStandardMaterial({ map: dlTextTexture(128, 640, (ctx, w, hh) => {                                                    // the tower sign on the roof corner
     ctx.fillStyle = '#10151f'; ctx.fillRect(0, 0, w, hh); ctx.strokeStyle = '#ffd64c'; ctx.lineWidth = 8; ctx.strokeRect(5, 5, w - 10, hh - 10);
     ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 56px Arial'; [...'DEALERSHIP'].forEach((ch, i) => ctx.fillText(ch, w / 2, 40 + i * 56)); }), emissive: '#ffffff', emissiveIntensity: .12 });
   const plain = new THREE.MeshStandardMaterial({ color: '#10151f', roughness: .6 });
   const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.6, 15, 4.2), [tower, tower, plain, plain, plain, plain]); pylon.position.set(S.x0 + 2.6, sH + .8 + 7.5, S.z0 + 5); pylon.castShadow = true; group.add(pylon);
-
-  // ---- the RECEPTION wing: a lounge open to the showroom, and the reception hall you drive into ----
-  const wH = W.height, bayW = bay.z1 - bay.z0, bayMid = (bay.z0 + bay.z1) / 2, [north, south, behind] = geo.wing, loungeLen = north.z1 - north.z0;
-  const pot = (x, z, size = 1) => { worldBox(group, [.9 * size, .8 * size, .9 * size], '#d9d4c7', [x, .4 * size, z], { cast: false }); const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(.9 * size, 1), new THREE.MeshStandardMaterial({ color: '#3f8f3a', roughness: 1, flatShading: true })); leaves.position.set(x, 1.5 * size, z); leaves.castShadow = true; group.add(leaves); };
-  // the lounge (north of the hall): glass front, sofas, and no wall towards the showroom
-  rb(north, 0, .1, '#e8ecf0', { cast: false, roughness: .25, metalness: .2 });                                                                  // floor
-  rb({ x0: north.x1 - .8, x1: north.x1, z0: north.z0, z1: north.z1 }, 0, wH, navy);                                                              // back wall
-  rb({ x0: W.x0, x1: W.x0 + .8, z0: north.z0, z1: north.z1 }, 0, .9, navy); rb({ x0: W.x0, x1: W.x0 + .8, z0: north.z0, z1: north.z1 }, 5.4, wH, navy); // plinth and header
-  glassBox(.15, 4.5, loungeLen - .4, clear, W.x0 + .4, 3.15, (north.z0 + north.z1) / 2);                                                         // the glass
-  for (const z of [north.z0 + .3, north.z1 - .3]) worldBox(group, [.35, 4.5, .35], trim, [W.x0 + .3, 3.15, z], { metalness: .6, roughness: .3, cast: false });
-  rb({ x0: bay.x1, x1: north.x1, z0: bay.z0 - .4, z1: bay.z0 + .4 }, 0, wH, navy);                                                               // wall between the lounge and the back of the hall
-  rb({ x0: bay.x0, x1: bay.x1, z0: bay.z0 - .15, z1: bay.z0 + .15 }, 0, .9, '#e9edf2'); rb({ x0: bay.x0, x1: bay.x1, z0: bay.z0 - .15, z1: bay.z0 + .15 }, 5.2, wH, '#e9edf2');
-  glassBox(bay.x1 - bay.x0, 4.3, .1, clear, (bay.x0 + bay.x1) / 2, 3.05, bay.z0);                                                                // a window from the hall into the lounge
-  rb({ x0: 414, x1: 421, z0: north.z0 + 1.6, z1: north.z1 - 1.6 }, .1, .14, '#243a73', { cast: false });                                          // rug
-  for (const [z, back] of [[north.z0 + 2.2, -1], [north.z1 - 2.2, 1]]) {                                                                         // two sofas facing each other
-    worldBox(group, [5.2, .8, 2], '#c24d4d', [417.5, .6, z]); worldBox(group, [5.2, 1.3, .5], '#a63e3e', [417.5, 1.2, z + back * 1.0]);
-    worldBox(group, [.5, 1, 2], '#a63e3e', [414.8, .9, z]); worldBox(group, [.5, 1, 2], '#a63e3e', [420.2, .9, z]);
-  }
-  worldBox(group, [3, .5, 1.6], '#2a3550', [417.5, .45, (north.z0 + north.z1) / 2]); pot(north.x1 - 2, north.z0 + 1.6); pot(north.x1 - 2, north.z1 - 1.6);
-  for (const x of [415, 425, 433]) { const light = new THREE.Mesh(new THREE.BoxGeometry(.5, .1, loungeLen - 2), lamp); light.position.set(x, wH - .08, (north.z0 + north.z1) / 2); group.add(light); }
-  // the rest of the wing: an office to the south (tinted windows) and the solid back
-  for (const solid of [south, behind]) { rb(solid, 0, wH, navy); }
-  glassBox(.3, 3, south.z1 - south.z0 - 2, tinted, W.x0 - .05, 2.3, (south.z0 + south.z1) / 2);
-  for (const solid of geo.wing) rb(grow(solid, .25), wH - .7, wH - .35, trim, { metalness: .6, roughness: .3, cast: false });
-  // the reception hall: the doorway you drive through
-  rb({ x0: W.x0, x1: W.x0 + .9, z0: bay.z0, z1: bay.z1 }, bay.height, wH, navy);                                                              // the beam over the doorway
-  worldBox(group, [.5, .3, bayW + .6], trim, [W.x0 - .05, bay.height - .1, bayMid], { metalness: .6, roughness: .3, cast: false });              // silver edge under it
-  rb(bay, 0, .06, '#d9dee4', { cast: false, roughness: .2, metalness: .25 });                                                                    // polished floor
-  rb({ x0: bay.x0 + 1, x1: bay.x1 - 5, z0: bayMid - 2, z1: bayMid + 2 }, .06, .09, '#243a73', { cast: false });                                  // entrance mat
-  for (const [x, z, w, h2, d] of [[bay.x1 - .05, bayMid, .1, wH - .2, bayW], [(bay.x0 + bay.x1) / 2, bay.z1 - .05, bay.x1 - bay.x0, wH - .2, .1]])
-    worldBox(group, [w, h2, d], '#e9edf2', [x, h2 / 2, z], { cast: false, roughness: .5 });                                                      // bright walls
-  const deskX = bay.x1 - 2.6;                                                                                                                    // the reception desk
-  worldBox(group, [1.8, 1.1, 7.5], '#243a73', [deskX, .55, bayMid]); worldBox(group, [2.3, .12, 8], '#f4f6f9', [deskX, 1.16, bayMid], { metalness: .3, roughness: .25 });
-  const glow = new THREE.Mesh(new THREE.BoxGeometry(.06, .1, 7.2), new THREE.MeshStandardMaterial({ color: '#ffd64c', emissive: '#ffd64c', emissiveIntensity: 1.2 })); glow.position.set(deskX - .93, .7, bayMid); group.add(glow);
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(.08, 2.4, 6), new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#e8f2ff', emissiveIntensity: .9 })); panel.position.set(bay.x1 - .12, 3.4, bayMid); group.add(panel);  // a lit panel behind the desk
-  pot(bay.x0 + 1.2, bay.z1 - 1.2, 1.2); pot(bay.x1 - 1.2, bay.z0 + 1.2, 1.2);
-  for (let x = bay.x0 + 2.5; x < bay.x1; x += 3.5) { const light = new THREE.Mesh(new THREE.BoxGeometry(.6, .12, bayW - 3), lamp); light.position.set(x, wH - .08, bayMid); group.add(light); }
-  rb(grow(W, .6), wH, wH + .8, roofColour);                                                                                                  // roof
-  const platform = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.8, .7, 40), new THREE.MeshStandardMaterial({ color: '#e8ecf2', metalness: .4, roughness: .35 })); platform.position.set(W.x0 + 9, wH + 1.15, (W.z0 + W.z1) / 2); platform.castShadow = true; group.add(platform);
+  const platform = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.8, .7, 40), new THREE.MeshStandardMaterial({ color: '#e8ecf2', metalness: .4, roughness: .35 })); platform.position.set(W.x0 + 9, wH + 1.15, (L.z0 + L.z1) / 2); platform.castShadow = true; group.add(platform);
   dealershipRoofCar = new THREE.Group(); const display = makeVehicleModel(vehicleById('roadster'), 'p1', '', '#d62f2f'); display.scale.setScalar(1.35); dealershipRoofCar.add(display);
-  dealershipRoofCar.position.copy(platform.position).y += .35; group.add(dealershipRoofCar);              // a car turning on the roof (the only thing here that moves)
+  dealershipRoofCar.position.copy(platform.position).y += .35; group.add(dealershipRoofCar);                   // a car turning on the roof (it and the gold platform are the only things here that move)
   const sign = makeSign(block.label, ''), width = 26; sign.scale.set(width, width * 168 / 512, 1); sign.position.set((S.x0 + S.x1) / 2, sH + 9, sMid); group.add(sign);
 }
