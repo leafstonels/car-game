@@ -69,13 +69,13 @@ const WORLD = Object.freeze({
     { block: 'gems', face: 'W', t: .78 }, { block: 'gems', face: 'E', t: .78 },
     { block: 'repair', face: 'E', t: .46 },
     { block: 'parking', face: 'W', t: .5 }, { block: 'parking', face: 'E', t: .5 },
-    { block: 'dealership', face: 'W', t: .744 },
-  ],
+    ],
 
   // The dealership: a small building on an open forecourt, like a real car dealer. All numbers are map units.
   //   showroom  the glass showroom (left in the reference photo): solid, you look at the cars through the glass
-  //   service   the service wing (right in the reference photo): drive into its open bay and the shop opens
-  //   bay       the opening cut into the service wing's west wall (z = its centre line)
+  //   reception the reception wing (right in the reference photo): a lounge that opens onto the showroom, and a reception hall
+  //             you drive into: crossing its doorway opens the shop
+  //   bay       the doorway and hall cut into the reception wing's west wall (z = its centre line)
   //   border    the low kerb wall round the plot; `gaps` are the openings (W/S/N/E side: [from, to] along that side)
   //   planter   the hedge strip in front of the showroom glass
   //   cars      cars for sale standing on the forecourt: a row by the glass (front) and a field (field)
@@ -83,7 +83,7 @@ const WORLD = Object.freeze({
   dealership: {
     block: 'dealership',
     showroom: { x0: 404, x1: 436, z0: 134, z1: 178, height: 7 },
-    service: { x0: 410, x1: 436, z0: 178, z1: 212, height: 8.5 },
+    reception: { x0: 410, x1: 436, z0: 178, z1: 212, height: 8.5 },
     bay: { z: 195, width: 12, depth: 12, height: 5.2 },
     border: { thickness: 1.2, height: .5, gaps: { W: [[180, 210]], S: [[352, 380]] } },
     planter: { x0: 399, x1: 403, z0: 136, z1: 176 },
@@ -149,17 +149,17 @@ function dealershipCars(world = WORLD) {
   return cars;
 }
 const carBox = car => { const sideways = Math.abs(Math.sin(car.angle)) > .5, hx = sideways ? 2.85 : 1.75, hz = sideways ? 1.75 : 2.85; return { x0: car.x - hx, x1: car.x + hx, z0: car.z - hz, z1: car.z + hz }; };
-// Everything about the dealership's layout that the game needs: the forecourt, the two buildings, the service bay, and every solid
+// Everything about the dealership's layout that the game needs: the forecourt, the two buildings, the reception entrance, and every solid
 // thing on the plot (walls, border, hedge, cars for sale) as collision boxes.
 function dealershipGeometry(world = WORLD) {
   const cfg = world.dealership; if (!cfg) return null;
   const block = blockById(cfg.block, world); if (!block) return null;
-  const forecourt = buildingRect(block, world), showroom = cfg.showroom, service = cfg.service, half = cfg.bay.width / 2;
-  const bay = { x0: service.x0, x1: service.x0 + cfg.bay.depth, z0: cfg.bay.z - half, z1: cfg.bay.z + half, height: cfg.bay.height };
+  const forecourt = buildingRect(block, world), showroom = cfg.showroom, reception = cfg.reception, half = cfg.bay.width / 2;
+  const bay = { x0: reception.x0, x1: reception.x0 + cfg.bay.depth, z0: cfg.bay.z - half, z1: cfg.bay.z + half, height: cfg.bay.height };
   const wing = [
-    { x0: service.x0, x1: service.x1, z0: service.z0, z1: bay.z0 },     // north of the bay
-    { x0: service.x0, x1: service.x1, z0: bay.z1, z1: service.z1 },     // south of the bay
-    { x0: bay.x1, x1: service.x1, z0: bay.z0, z1: bay.z1 },             // behind the bay
+    { x0: reception.x0, x1: reception.x1, z0: reception.z0, z1: bay.z0 },     // north of the bay
+    { x0: reception.x0, x1: reception.x1, z0: bay.z1, z1: reception.z1 },     // south of the bay
+    { x0: bay.x1, x1: reception.x1, z0: bay.z0, z1: bay.z1 },             // behind the bay
   ];
   const t = cfg.border.thickness, gaps = cfg.border.gaps || {}, borders = [], seg = (x0, x1, z0, z1) => borders.push({ x0, x1, z0, z1 });
   for (const [a, b] of spanCuts(forecourt.z0, forecourt.z1, gaps.W)) seg(forecourt.x0, forecourt.x0 + t, a, b);
@@ -172,12 +172,12 @@ function dealershipGeometry(world = WORLD) {
     ...borders.map(box => ({ ...box, kind: 'dealer-border' })), { ...cfg.planter, kind: 'planter' },
     ...cars.map(car => ({ ...carBox(car), kind: 'sale-car' })),
   ];
-  return { forecourt, block, showroom, service, bay, wing, borders, planter: cfg.planter, cars, solids, enterX: bay.x0 + cfg.enterDepth };
+  return { forecourt, block, showroom, reception, bay, wing, borders, planter: cfg.planter, cars, solids, enterX: bay.x0 + cfg.enterDepth };
 }
-function inShowroom(car, world = WORLD) { // true once a car is far enough inside the service bay (this is what opens the shop)
+function inShowroom(car, world = WORLD) { // true once a car is far enough inside the reception entrance (this is what opens the shop)
   const g = dealershipGeometry(world); return !!g && car.x >= g.enterX && car.x <= g.bay.x1 && car.z >= g.bay.z0 && car.z <= g.bay.z1;
 }
-function dealershipExitPose(world = WORLD) { // out in front of the service bay, nose pointing away from the building
+function dealershipExitPose(world = WORLD) { // out in front of the reception entrance, nose pointing away from the building
   const g = dealershipGeometry(world);
   return { x: g.bay.x0 - world.dealership.exitDistance, z: (g.bay.z0 + g.bay.z1) / 2, angle: -Math.PI / 2 };
 }
@@ -301,12 +301,12 @@ function worldProblems(world = WORLD) {
   if (dealer) {
     const obstacles = worldObstacleList(world), f = dealer.forecourt, bayMid = (dealer.bay.z0 + dealer.bay.z1) / 2;
     const inForecourt = r => r.x0 >= f.x0 - 1e-6 && r.x1 <= f.x1 + 1e-6 && r.z0 >= f.z0 - 1e-6 && r.z1 <= f.z1 + 1e-6;
-    for (const [name, r] of [['showroom', dealer.showroom], ['service wing', dealer.service], ['hedge', dealer.planter]]) if (!inForecourt(r)) problems.push(`the dealership ${name} sticks out of the dealership plot`);
-    if (overlap(rectOf({ x: dealer.showroom.x0, z: dealer.showroom.z0, w: dealer.showroom.x1 - dealer.showroom.x0, d: dealer.showroom.z1 - dealer.showroom.z0 }), rectOf({ x: dealer.service.x0, z: dealer.service.z0, w: dealer.service.x1 - dealer.service.x0, d: dealer.service.z1 - dealer.service.z0 }))) problems.push('the dealership showroom and service wing overlap');
-    if (dealer.bay.z0 <= dealer.service.z0 || dealer.bay.z1 >= dealer.service.z1 || dealer.bay.x1 >= dealer.service.x1) problems.push('the service bay does not fit inside the service wing');
-    for (let x = f.x0 + 2; x <= dealer.enterX + 1; x += 1) if (carOverlapsWorld({ x, z: bayMid, angle: Math.PI / 2, speed: 0 }, obstacles)) { problems.push(`a straight line from the plot's west side into the service bay is blocked at x=${x}`); break; }
+    for (const [name, r] of [['showroom', dealer.showroom], ['reception wing', dealer.reception], ['hedge', dealer.planter]]) if (!inForecourt(r)) problems.push(`the dealership ${name} sticks out of the dealership plot`);
+    if (overlap(rectOf({ x: dealer.showroom.x0, z: dealer.showroom.z0, w: dealer.showroom.x1 - dealer.showroom.x0, d: dealer.showroom.z1 - dealer.showroom.z0 }), rectOf({ x: dealer.reception.x0, z: dealer.reception.z0, w: dealer.reception.x1 - dealer.reception.x0, d: dealer.reception.z1 - dealer.reception.z0 }))) problems.push('the dealership showroom and reception wing overlap');
+    if (dealer.bay.z0 <= dealer.reception.z0 || dealer.bay.z1 >= dealer.reception.z1 || dealer.bay.x1 >= dealer.reception.x1) problems.push('the reception entrance does not fit inside the reception wing');
+    for (let x = f.x0 + 2; x <= dealer.enterX + 1; x += 1) if (carOverlapsWorld({ x, z: bayMid, angle: Math.PI / 2, speed: 0 }, obstacles)) { problems.push(`a straight line from the plot's west side into the reception entrance is blocked at x=${x}`); break; }
     const out = dealershipExitPose(world);
-    if (carOverlapsWorld(out, obstacles)) problems.push('the spot where the player reappears outside the service bay is blocked');
+    if (carOverlapsWorld(out, obstacles)) problems.push('the spot where the player reappears outside the reception entrance is blocked');
     if (!(out.x >= f.x0 && out.x <= f.x1 && out.z >= f.z0 && out.z <= f.z1)) problems.push('the dealership exit spot is not on the forecourt');
     if (inShowroom(out, world)) problems.push('the dealership exit spot would open the shop again straight away');
     const forSale = dealer.solids.filter(box => box.kind === 'sale-car'), others = dealer.solids.filter(box => box.kind !== 'sale-car');
