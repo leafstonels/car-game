@@ -9,6 +9,7 @@
  *   vehicles.js ... every vehicle's stats and abilities (edit this to rebalance the game)
  *   licence.js .... the driver licence start screen (sign-up, sign-in with licence number + PIN)
  *   world.js ...... the open world: the map (roads, parking lot, blocks) as editable data, and driving around it
+ *   dealership.js . the dealership: its building, the shop screen, prices and paint colours, and what the player owns (the garage)
  *   game.js ....... this file: everything else
  *
  * WHERE TO CHANGE WHAT
@@ -19,6 +20,7 @@
  *   Health bars, cooldown rings, countdown, result screen ... section 16
  *   The driver licence screen (fields, weight range, helmet colours, ages) ... licence.js
  *   The map: roads, parking lot, building plots, entrances, spawn point ... world.js (section W1)
+ *   Car prices, paint colours, starting money, the shop screen ... dealership.js (section D1)
  *   The 1v1 arena's own code (kept for the future arena building): sections 08-16. Open the page with #arena on the end to try it.
  *   Hosting, joining, rematch (PLAY AGAIN), leaving the room ... section 11
  *   Keyboard and mouse controls ... section 18
@@ -694,8 +696,9 @@ function makeFlame(rearZ) {
   flame.rotation.x = -Math.PI / 2; flame.position.set(0, .7, rearZ - 1.1); flame.visible = false; return flame;
 }
 // side is 'p1' or 'p2' (picks the paint); label is the floating name tag ('P1' / 'P2'), or nothing for the menu preview.
-function makeVehicleModel(vehicle, side, label) {
-  const spec = VEHICLE_MODELS[vehicle.model] || VEHICLE_MODELS.car, paint = vehicle.paint[side] || vehicle.paint.p1;
+// bodyColour (optional) repaints the body: the open world uses it for the colour a player chose at the dealership.
+function makeVehicleModel(vehicle, side, label, bodyColour) {
+  const spec = VEHICLE_MODELS[vehicle.model] || VEHICLE_MODELS.car, paint = { ...(vehicle.paint[side] || vehicle.paint.p1), ...(bodyColour ? { body: bodyColour } : {}) };
   const group = new THREE.Group(); spec.build(group, paint);
   if (vehicle.boost) { group.userData.flame = makeFlame(spec.rearZ); group.add(group.userData.flame); }
   if (label) { const sprite = makeLabel(label, paint.body); sprite.position.set(0, spec.labelHeight, 0); group.add(sprite); }
@@ -703,10 +706,11 @@ function makeVehicleModel(vehicle, side, label) {
 }
 const carModels = {};
 function ensureCarModel(key, car) {
-  if (carModels[key]?.userData.vehicle === car.vehicle) return;
+  const paintKey = worldMode && key === 'p1' && typeof garagePaintFor === 'function' ? garagePaintFor(car.vehicle) : ''; // dealership.js: the owner's chosen colour
+  if (carModels[key]?.userData.vehicle === car.vehicle && (carModels[key].userData.paintKey || '') === paintKey) return;
   if (carModels[key]) scene.remove(carModels[key]);
-  carModels[key] = makeVehicleModel(vehicleOf(car), key, key.toUpperCase());
-  carModels[key].userData.vehicle = car.vehicle;
+  carModels[key] = makeVehicleModel(vehicleOf(car), key, key.toUpperCase(), paintKey);
+  carModels[key].userData.vehicle = car.vehicle; carModels[key].userData.paintKey = paintKey;
   scene.add(carModels[key]);
 }
 ensureCarModel('p1', state.cars.p1); ensureCarModel('p2', state.cars.p2);
@@ -1446,7 +1450,7 @@ function isTyping(event) {
   return !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 }
 window.addEventListener('keydown', event => {
-  if (isTyping(event) || !gameScreenActive() || (typeof licenceOverlayOpen === 'function' && licenceOverlayOpen())) return; // (the licence card overlay pauses the controls)
+  if (isTyping(event) || !gameScreenActive() || (typeof licenceOverlayOpen === 'function' && licenceOverlayOpen()) || (typeof dealershipOpen === 'function' && dealershipOpen())) return; // (the licence card and the dealership pause the controls)
   const key = String(event.key || '').toLowerCase();
   if (DRIVE_KEYS.includes(key)) { event.preventDefault(); keys[key] = true; }
   else if (key === 'shift' && !event.repeat) pendingActions.boost = true;                 // Left Shift: boost
