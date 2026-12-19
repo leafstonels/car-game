@@ -112,7 +112,9 @@ const WORLD = Object.freeze({
   //   towers     the two towers either side of the gate
   //   stands     the seating blocks you cannot drive through (north: depth; west / east: depth and the z range they cover)
   //   platform   the red start-line disc inside: drive onto it and the Host / Join / Leaderboard screen opens
-  //   plaza      things standing on the plaza: flagpoles (a row), lamp posts, ticket kiosks, benches, sign pylons, floodlight masts
+  //   plaza      things standing on the plaza: flagpoles (a row), lamp posts, ticket kiosks, benches, sign pylons, floodlight masts, 'P' signs
+  //   eastGate   the second entrance, in the east wall (cafe side); the border's E opening must line up with it
+  //   lots       the spectators' car parks (two columns of bays round an aisle); `cars` of the bays get a parked car; `bay` = bay size
   //   gardens    grass beds with trees (kerbed, so cars stop at them)
   //   border     the low kerb wall round the plot; `gaps` are the openings (W/S/N/E side: [from, to] along that side)
   //   exitDistance = how far in front of the gate you reappear after leaving (pointing away from the building)
@@ -120,19 +122,24 @@ const WORLD = Object.freeze({
     block: 'arena',
     hall: { x0: 40, x1: 140, z0: 8, z1: 62, height: 13 },
     gate: { x: 90, width: 16, height: 8.5 },
-    towers: { width: 8, depth: 3, height: 19 },
-    stands: { north: 12, west: { depth: 10, z0: 21, z1: 46 }, east: { depth: 10, z0: 21, z1: 46 } },
+    towers: { width: 8, depth: 4, height: 19 },                       // depth = how far they stick out of the south wall
+    eastGate: { z: 51, width: 16, height: 8.5 },                      // the second entrance, in the east wall (the cafe side), with a lane out to the arena road
+    stands: { north: 12, west: { depth: 10, z0: 21, z1: 38 }, east: { depth: 10, z0: 21, z1: 38 } },
     platform: { x: 90, z: 40, radius: 5, enterRadius: 4 },
     plaza: {
       flagpoles: { z: 70, xs: [48, 56, 64, 116, 124, 132] },
-      lamps: [[26, 72], [154, 72], [60, 88], [120, 88], [35, 50], [145, 50]],
+      lamps: [[26, 72], [60, 88], [120, 88], [35, 50], [146, 41], [146, 61], [172, 41], [172, 61]],
       kiosks: [{ x0: 44, x1: 50, z0: 80, z1: 84 }, { x0: 130, x1: 136, z0: 80, z1: 84 }],
       benches: [{ x0: 38, x1: 42, z0: 72, z1: 73.2 }, { x0: 138, x1: 142, z0: 72, z1: 73.2 }, { x0: 56, x1: 60, z0: 80, z1: 81.2 }, { x0: 120, x1: 124, z0: 80, z1: 81.2 }],
       pylons: [{ x: 67, z: 89 }, { x: 113, z: 89 }],
+      signs: [[150, 41], [150, 61]],                              // 'P' signs at the car park entrances
       masts: [[36, 7], [144, 7], [36, 66], [144, 66]],
     },
-    gardens: [{ x0: 8, x1: 32, z0: 12, z1: 30 }, { x0: 8, x1: 32, z0: 38, z1: 58 }, { x0: 148, x1: 172, z0: 12, z1: 30 }, { x0: 148, x1: 172, z0: 38, z1: 58 }],
-    border: { thickness: 1.2, height: .5, gaps: { S: [[68, 112]], E: [[64, 96]] } },
+    gardens: [{ x0: 8, x1: 32, z0: 12, z1: 30 }, { x0: 8, x1: 32, z0: 38, z1: 58 }, { x0: 148, x1: 172, z0: 6, z1: 13 }],
+    // The spectators' car park, either side of the east lane: two columns of bays facing an aisle that opens onto the lane. Cars parked in
+    // it are scenery (and solid); `cars.count` of the bays are filled, chosen with a fixed seed so every player sees the same cars.
+    lots: [{ x0: 148, x1: 171, z0: 16, z1: 39 }, { x0: 148, x1: 171, z0: 63, z1: 86 }], bay: { width: 4.6, depth: 7 }, cars: { count: 15, seed: 11 },
+    border: { thickness: 1.2, height: .5, gaps: { S: [[68, 112]], E: [[38, 64]] } },
     exitDistance: 14,
   },
 
@@ -237,25 +244,44 @@ const ARENA_WALL = 1; // wall thickness
 function arenaGeometry(world = WORLD) {
   const cfg = world.arena; if (!cfg) return null;
   const block = blockById(cfg.block, world); if (!block) return null;
-  const forecourt = buildingRect(block, world), H = cfg.hall, T = ARENA_WALL, gate = cfg.gate, half = gate.width / 2, tw = cfg.towers, st = cfg.stands, pl = cfg.plaza;
+  const forecourt = buildingRect(block, world), H = cfg.hall, T = ARENA_WALL, gate = cfg.gate, half = gate.width / 2, tw = cfg.towers, st = cfg.stands, pl = cfg.plaza, eg = cfg.eastGate;
   const gateSpan = { x0: gate.x - half, x1: gate.x + half };
   const walls = [
     { x0: H.x0, x1: H.x1, z0: H.z0, z1: H.z0 + T },                    // north
     { x0: H.x0, x1: H.x0 + T, z0: H.z0, z1: H.z1 },                    // west
-    { x0: H.x1 - T, x1: H.x1, z0: H.z0, z1: H.z1 },                    // east
+    { x0: H.x1 - T, x1: H.x1, z0: H.z0, z1: eg.z - eg.width / 2 },     // east, north of the east gate
+    { x0: H.x1 - T, x1: H.x1, z0: eg.z + eg.width / 2, z1: H.z1 },     // east, south of the east gate
     { x0: H.x0, x1: gateSpan.x0, z0: H.z1 - T, z1: H.z1 },             // south, west of the gate
     { x0: gateSpan.x1, x1: H.x1, z0: H.z1 - T, z1: H.z1 },             // south, east of the gate
   ];
-  const towers = [{ x0: gateSpan.x0 - tw.width, x1: gateSpan.x0, z0: H.z1 - 4, z1: H.z1 + tw.depth }, { x0: gateSpan.x1, x1: gateSpan.x1 + tw.width, z0: H.z1 - 4, z1: H.z1 + tw.depth }];
+  const towers = [{ x0: gateSpan.x0 - tw.width, x1: gateSpan.x0, z0: H.z1 - T, z1: H.z1 + tw.depth }, { x0: gateSpan.x1, x1: gateSpan.x1 + tw.width, z0: H.z1 - T, z1: H.z1 + tw.depth }];
+  const ez0 = eg.z - eg.width / 2, ez1 = eg.z + eg.width / 2, pillars = [{ x0: H.x1 - T, x1: H.x1 + 2, z0: ez0 - 2, z1: ez0 }, { x0: H.x1 - T, x1: H.x1 + 2, z0: ez1, z1: ez1 + 2 }]; // the posts either side of the east gate
   const stands = [
     { side: 'N', x0: H.x0 + T, x1: H.x1 - T, z0: H.z0 + T, z1: H.z0 + T + st.north },
     { side: 'W', x0: H.x0 + T, x1: H.x0 + T + st.west.depth, z0: st.west.z0, z1: st.west.z1 },
     { side: 'E', x0: H.x1 - T - st.east.depth, x1: H.x1 - T, z0: st.east.z0, z1: st.east.z1 },
   ];
   const small = (x, z, r) => ({ x0: x - r, x1: x + r, z0: z - r, z1: z + r });
+  // the car park: bays (west column opens east, east column opens west) and the cars parked in some of them
+  const bays = [], bw = cfg.bay.width, bd = cfg.bay.depth;
+  cfg.lots.forEach((lot, lotIndex) => {
+    const count = Math.floor((lot.z1 - lot.z0) / bw + 1e-6);
+    for (let i = 0; i < count; i++) {
+      const z0 = lot.z0 + i * bw;
+      bays.push({ lot: lotIndex, open: 'E', x0: lot.x0, x1: lot.x0 + bd, z0, z1: z0 + bw, cx: lot.x0 + bd / 2, cz: z0 + bw / 2 });
+      bays.push({ lot: lotIndex, open: 'W', x0: lot.x1 - bd, x1: lot.x1, z0, z1: z0 + bw, cx: lot.x1 - bd / 2, cz: z0 + bw / 2 });
+    }
+  });
+  let seed = cfg.cars.seed >>> 0; const random = () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const free = bays.slice(), cars = [];
+  while (cars.length < cfg.cars.count && free.length) {
+    const bay = free.splice(Math.floor(random() * free.length), 1)[0], towardsAisle = bay.open === 'E' ? Math.PI / 2 : -Math.PI / 2, nosePointsOut = random() < .3;
+    const car = { x: bay.cx, z: bay.cz, angle: nosePointsOut ? towardsAisle : towardsAisle + Math.PI, colour: PARKED_CAR_COLOURS[Math.floor(random() * PARKED_CAR_COLOURS.length)], model: random() < .2 ? 'roadster' : 'car' };
+    cars.push({ ...car, x0: car.x - 2.85, x1: car.x + 2.85, z0: car.z - 1.75, z1: car.z + 1.75 });
+  }
   const plaza = [
     ...pl.flagpoles.xs.map(x => small(x, pl.flagpoles.z, .45)), ...pl.lamps.map(([x, z]) => small(x, z, .5)), ...pl.kiosks, ...pl.benches,
-    ...pl.pylons.map(p => small(p.x, p.z, 1.2)), ...pl.masts.map(([x, z]) => small(x, z, .9)),
+    ...pl.pylons.map(p => small(p.x, p.z, 1.2)), ...pl.masts.map(([x, z]) => small(x, z, .9)), ...(pl.signs || []).map(([x, z]) => small(x, z, .3)),
   ];
   const gaps = cfg.border.gaps || {}, bt = cfg.border.thickness, borders = [], seg = (x0, x1, z0, z1) => borders.push({ x0, x1, z0, z1 });
   for (const [a, b] of spanCuts(forecourt.z0, forecourt.z1, gaps.W)) seg(forecourt.x0, forecourt.x0 + bt, a, b);
@@ -263,10 +289,11 @@ function arenaGeometry(world = WORLD) {
   for (const [a, b] of spanCuts(forecourt.x0 + bt, forecourt.x1 - bt, gaps.N)) seg(a, b, forecourt.z0, forecourt.z0 + bt);
   for (const [a, b] of spanCuts(forecourt.x0 + bt, forecourt.x1 - bt, gaps.S)) seg(a, b, forecourt.z1 - bt, forecourt.z1);
   const solids = [
-    ...walls.map(box => ({ ...box, kind: 'building' })), ...towers.map(box => ({ ...box, kind: 'building' })), ...stands.map(box => ({ ...box, kind: 'building' })),
+    ...walls.map(box => ({ ...box, kind: 'building' })), ...towers.map(box => ({ ...box, kind: 'building' })), ...pillars.map(box => ({ ...box, kind: 'building' })), ...stands.map(box => ({ ...box, kind: 'building' })),
+    ...cars.map(box => ({ x0: box.x0, x1: box.x1, z0: box.z0, z1: box.z1, kind: 'parked-car' })),
     ...plaza.map(box => ({ ...box, kind: 'plaza' })), ...cfg.gardens.map(box => ({ ...box, kind: 'garden' })), ...borders.map(box => ({ ...box, kind: 'arena-border' })),
   ];
-  return { forecourt, block, hall: H, gate: { ...gate, ...gateSpan, z: H.z1 }, platform: cfg.platform, walls, towers, stands, plaza, gardens: cfg.gardens, borders, solids, config: cfg };
+  return { forecourt, block, hall: H, gate: { ...gate, ...gateSpan, z: H.z1 }, eastGate: { ...eg, z0: ez0, z1: ez1, x: H.x1 }, platform: cfg.platform, walls, towers, pillars, stands, plaza, gardens: cfg.gardens, lots: cfg.lots, bays, cars, borders, solids, config: cfg };
 }
 function onArenaPlatform(car, world = WORLD) { // true while a car is on the red start-line disc (this is what opens the arena screen)
   const p = world.arena?.platform; return !!p && Math.hypot(car.x - p.x, car.z - p.z) <= p.enterRadius;
@@ -424,10 +451,19 @@ function worldProblems(world = WORLD) {
     const obstacles = worldObstacleList(world), f = arena.forecourt, p = arena.platform, H = arena.hall, g = arena.gate, rectFor = o => ({ x0: o.x0, x1: o.x1, z0: o.z0, z1: o.z1 });
     const inForecourt = r => r.x0 >= f.x0 - 1e-6 && r.x1 <= f.x1 + 1e-6 && r.z0 >= f.z0 - 1e-6 && r.z1 <= f.z1 + 1e-6;
     for (const solid of arena.solids) if (!inForecourt(solid)) problems.push(`something in the arena plot (${solid.kind}) sticks out of the plot`);
-    for (const [name, list] of [['stands', arena.stands], ['towers', arena.towers], ['plaza things', arena.plaza], ['garden beds', arena.gardens]]) {
+    for (const [name, list] of [['stands', arena.stands], ['towers', arena.towers], ['plaza things', arena.plaza], ['garden beds', arena.gardens], ['parked cars', arena.cars]]) {
       list.forEach((a, i) => { for (const b of arena.solids) if (b !== a && !arena.solids.some(s => s.x0 === a.x0 && s.z0 === a.z0 && s === b) && overlap(rectFor(a), rectFor(b)) && b.kind !== 'building') problems.push(`the arena's ${name} #${i + 1} overlap something`); });
     }
     if (g.width < 14) problems.push('the arena gate is narrower than 14 (a tank needs room)');
+    const eg = arena.eastGate;
+    if (eg.width < 14) problems.push('the arena east gate is narrower than 14 (a tank needs room)');
+    if (eg.z0 < H.z0 + 8 || eg.z1 > H.z1 - 2) problems.push('the arena east gate does not fit in the east wall');
+    if (arena.stands.some(s => s.side !== 'N' && s.x1 > H.x1 - 1 - 1e-6 && s.z1 > eg.z0 - 2) || arena.stands.some(s => s.side === 'E' && s.z1 > eg.z0 - 2)) problems.push('a stand blocks the arena east gate');
+    const eastGap = (world.arena.border.gaps || {}).E || []; if (!eastGap.some(([a, b]) => a <= eg.z0 - 2 && b >= eg.z1 + 2)) problems.push('the arena east border opening must line up with (and be wider than) the east gate');
+    if (arena.cars.length < world.arena.cars.count) problems.push(`only ${arena.cars.length} of ${world.arena.cars.count} spectator cars fit in the car park`);
+    arena.lots.forEach((lot, i) => { if (arena.solids.some(b => b.kind !== 'parked-car' && overlap(rectFor(b), rectFor(lot)))) problems.push(`the arena car park #${i + 1} overlaps something that is not a parked car`); });
+    for (const lot of arena.lots) { const aisle = (lot.x1 - lot.x0) - 2 * world.arena.bay.depth; if (aisle < 8) problems.push('a car park aisle is narrower than 8 (a car cannot turn)'); }
+    const unreachableCar = arena.cars.find(c => !arena.bays.some(b => Math.abs(b.cx - c.x) < 1e-6 && Math.abs(b.cz - c.z) < 1e-6)); if (unreachableCar) problems.push('a spectator car is not in a bay');
     if (g.x0 < H.x0 + 8 || g.x1 > H.x1 - 8) problems.push('the arena gate does not fit in the south wall');
     if (p.x - p.enterRadius < H.x0 + 12 || p.x + p.enterRadius > H.x1 - 12 || p.z - p.enterRadius < H.z0 + 14 || p.z + p.enterRadius > H.z1 - 6) problems.push('the arena start-line disc does not fit on the stadium floor');
     if (arena.solids.some(box => box.kind === 'building' && overlap(rectFor(box), { x0: p.x - p.enterRadius, x1: p.x + p.enterRadius, z0: p.z - p.enterRadius, z1: p.z + p.enterRadius }))) problems.push('something stands on the arena start-line disc');
