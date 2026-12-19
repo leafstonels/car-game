@@ -39,6 +39,10 @@
 // Everyone starts with this much money. (Temporary: it changes once the cafe job exists. The database rules cap a
 // new player's money at this number, so change it in database.rules.json too.)
 const STARTING_MONEY = 100000;
+// Money can only go UP by this much in one save (the database rules allow nothing more), and never above the cap. Winning bets in the arena
+// is the way money goes up, so MONEY_STEP must be at least twice the biggest bet (ARENA_BET.max in arena.js). Keep both numbers in
+// database.rules.json too (100000 and 10000000).
+const MONEY_STEP = 100000, MONEY_CAP = 10000000;
 
 // What the shop sells. `id` is a vehicle from vehicles.js; `title` is the big word behind the car; `blurb` is the line under it;
 // `price` 0 = you start with it.
@@ -73,12 +77,12 @@ function paintName(id, hex) { return shopPaintsFor(id).find(paint => paint.hex =
 // ============================================================================
 // garage = { money, equipped: 'car', owned: { car: { colour: '#38a6d8' }, roadster: { colour: ... } } }
 const GARAGE_KEY = 'road-rumble-garage'; // saved in this browser as  road-rumble-garage:<user id>
-let garage = null, garageUid = '', garageDirty = false, garageNote = '', garageSyncSeq = 0, garagePushing = false, garagePushAgain = false;
+let garageRemote, garage = null, garageUid = '', garageDirty = false, garageNote = '', garageSyncSeq = 0, garagePushing = false, garagePushAgain = false;
 
 function cleanGarage(raw) { // whatever was saved or downloaded, turned into a garage that is safe to use
   const clean = { money: STARTING_MONEY, equipped: 'car', owned: {} };
   if (raw && typeof raw === 'object') {
-    if (Number.isFinite(raw.money)) clean.money = Math.max(0, Math.floor(raw.money));
+    if (Number.isFinite(raw.money)) clean.money = Math.min(MONEY_CAP, Math.max(0, Math.floor(raw.money)));
     for (const item of SHOP_CARS) { const entry = raw.owned?.[item.id]; if (entry) clean.owned[item.id] = { colour: HEX_COLOUR.test(entry.colour) ? entry.colour.toLowerCase() : stockPaint(item.id) }; }
     if (typeof raw.equipped === 'string' && clean.owned[raw.equipped]) clean.equipped = raw.equipped;
   }
@@ -101,7 +105,7 @@ function garageBegin() {
   setMoney(garage.money);
   if (RANKED) garageSync();
 }
-function garageChanged() { setMoney(garage.money); applyGarageToWorldCar(); if (dealershipOpen()) shopRender(false); }
+function garageChanged() { setMoney(garage.money); applyGarageToWorldCar(); if (dealershipOpen()) shopRender(false); if (typeof arenaHubRefresh === 'function') arenaHubRefresh(); }
 
 async function garageSync() { // the database has the final word, unless this browser has changes it has not uploaded yet
   const seq = ++garageSyncSeq;
@@ -110,6 +114,7 @@ async function garageSync() { // the database has the final word, unless this br
     if (garageUid !== auth.uid) { garageUid = auth.uid; const cached = readGarageCache(auth.uid); if (cached) { garage = cached.garage; garageDirty = cached.dirty; } }
     const response = await fetch(rankedUrl(`garage/${auth.uid}`, auth.idToken)), body = await response.json().catch(() => null); if (seq !== garageSyncSeq) return;
     if (!response.ok) { garageNote = isDenied(response, body) ? 'denied' : 'offline'; shopNoteRefresh(); return; }
+    garageRemote = body && Number.isFinite(body.money) ? body.money : null;                  // what the database holds (null = nothing yet)
     if (body && !garageDirty) { garage = cleanGarage(body); writeGarageCache(); garageChanged(); }
     else garagePush(); // nothing online yet (a new player), or this browser has newer changes
   } catch { garageNote = 'offline'; shopNoteRefresh(); }
@@ -122,9 +127,14 @@ async function garagePush() { // upload the garage; one upload at a time, and ag
     do {
       garagePushAgain = false;
       const auth = await ensureAuth(), snapshot = JSON.stringify(garage); garageUid = auth.uid;
-      const response = await fetch(rankedUrl(`garage/${auth.uid}`, auth.idToken), { method: 'PUT', headers: JSON_HEADERS, body: snapshot });
+      // The rules let money rise by MONEY_STEP per save (a new garage starts at STARTING_MONEY at most). If it has risen further than that since
+      // the last save (several won bets, or a spell offline), it goes up in steps: each save is sent with the most the rules allow, and then the loop sends the next.
+      const ceiling = garageRemote === undefined ? Infinity : garageRemote === null ? STARTING_MONEY : garageRemote + MONEY_STEP, sending = { ...garage, money: Math.min(garage.money, ceiling) };
+      const response = await fetch(rankedUrl(`garage/${auth.uid}`, auth.idToken), { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(sending) });
       const body = await response.json().catch(() => null);
       if (!response.ok) { garageNote = isDenied(response, body) ? 'denied' : 'offline'; break; }
+      garageRemote = sending.money;
+      if (sending.money < garage.money) garagePushAgain = true;
       if (!garagePushAgain && JSON.stringify(garage) === snapshot) { garageDirty = false; garageNote = ''; }
       writeGarageCache();
     } while (garagePushAgain);
