@@ -83,7 +83,7 @@ const VEHICLES = Object.freeze([
     maxHealth: 150,
     damage: 25,
     fireCooldownMs: 2500,
-    topSpeed: 10.2,
+    topSpeed: 15.2,
     turnRate: 2.35,
     hitRadius: 2.3,
     shellScale: 1.15,
