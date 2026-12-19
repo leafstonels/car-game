@@ -173,7 +173,7 @@
             <div class="player-line"><span class="dot p1-dot"></span><strong id="p1-name">PLAYER 1</strong><b id="p1-health-text">100 HP</b></div>
             <div class="health-track"><i id="p1-health"></i></div>
           </div>
-          <div class="room-badge"><span>ROOM</span><strong id="room-display">------</strong><small id="match-status">WAITING FOR RIVAL</small></div>
+          <div class="room-badge"><span>ROOM</span><strong id="room-display">------</strong><small id="match-status">WAITING FOR RIVAL</small><small id="bet-display" class="bet-display"></small></div>
           <div class="player-card p2-card">
             <div class="player-line"><b id="p2-health-text">100 HP</b><strong id="p2-name">PLAYER 2</strong><span class="dot p2-dot"></span></div>
             <div class="health-track"><i id="p2-health"></i></div>
@@ -198,6 +198,7 @@
             <h2 id="result-title">WINNER</h2>
             <p id="result-message"></p>
             <p id="result-stats" class="result-stats"></p>
+            <p id="result-bet" class="result-bet"></p>
             <p id="result-rematch" class="result-rematch"></p>
             <div><button id="play-again" type="button">PLAY AGAIN</button><button id="return-menu" type="button">RETURN TO MENU</button></div>
           </div>
@@ -234,6 +235,70 @@
           </div>
         </div>
       </div>
+      <div id="arena-hub" class="arena-hub hidden" role="dialog" aria-modal="true" aria-labelledby="ah-heading">
+        <div class="ah-beams" aria-hidden="true"></div>
+        <header class="ah-top">
+          <button id="ah-back" class="ah-back" type="button">&lsaquo; Back to the street</button>
+          <h2 id="ah-heading" class="ah-heading">Arena</h2>
+          <div class="ah-balance"><small>Balance</small><strong id="ah-money">$0</strong></div>
+        </header>
+        <main id="ah-stage" class="ah-stage" data-view="choose">
+          <section class="ah-view ah-choose" data-view="choose">
+            <button class="ah-gate" type="button" data-ah-go="host"><span class="ah-word">HOST</span><span class="ah-gate-text"><b>Open a room</b>Pick the arena, put money on it if you dare.</span></button>
+            <button class="ah-gate" type="button" data-ah-go="join"><span class="ah-word">JOIN</span><span class="ah-gate-text"><b>Find a rival</b>Type a room code or pick an open room.</span></button>
+            <button class="ah-gate" type="button" data-ah-go="ranks"><span class="ah-word">LEADERBOARD</span><span class="ah-gate-text"><b>See who is winning</b>The top drivers, by wins.</span></button>
+          </section>
+
+          <section class="ah-view ah-host" data-view="host" hidden>
+            <div class="ah-col ah-pick">
+              <h3 class="ah-h3">Choose the arena</h3>
+              <div id="ah-arenas" class="ah-arenas" role="radiogroup" aria-label="Arena"></div>
+            </div>
+            <div class="ah-col ah-settings">
+              <h3 class="ah-h3">Play for money</h3>
+              <div class="ah-seg" role="radiogroup" aria-label="Bet">
+                <button type="button" class="ah-seg-btn on" role="radio" data-ah-bet="off" data-ah-focus>No bet</button>
+                <button type="button" class="ah-seg-btn" role="radio" data-ah-bet="on">Bet money</button>
+              </div>
+              <div id="ah-bet-panel" class="ah-bet-panel"><div class="ah-bet-inner">
+                <div id="ah-chips" class="ah-chips"></div>
+                <label class="ah-field" for="ah-bet-input"><span>Or type an amount</span><input id="ah-bet-input" class="ah-input" inputmode="numeric" autocomplete="off" placeholder="5000" /></label>
+              </div></div>
+              <p id="ah-bet-note" class="ah-note"></p>
+              <h3 class="ah-h3">Who can join</h3>
+              <div class="ah-seg" role="radiogroup" aria-label="Room visibility">
+                <button type="button" class="ah-seg-btn on" role="radio" data-ah-vis="public">Public</button>
+                <button type="button" class="ah-seg-btn" role="radio" data-ah-vis="private">Code only</button>
+              </div>
+              <p id="ah-vis-note" class="ah-note"></p>
+              <p class="ah-vehicle">You will drive the <b id="ah-vehicle">RUMBLE CAR</b>. Change it at the dealership.</p>
+              <button id="ah-create" class="ah-go" type="button">Open room</button>
+              <p id="ah-host-status" class="ah-status" aria-live="polite"></p>
+            </div>
+          </section>
+
+          <section class="ah-view ah-join" data-view="join" hidden>
+            <div class="ah-col">
+              <h3 class="ah-h3">Have a room code?</h3>
+              <div class="ah-row"><input id="ah-code" class="ah-input ah-code" maxlength="6" placeholder="7KQ2MZ" autocomplete="off" data-ah-focus aria-label="Room code" /><button id="ah-join-go" class="ah-go" type="button">Join</button></div>
+              <p id="ah-join-status" class="ah-status" aria-live="polite"></p>
+            </div>
+            <div class="ah-col ah-wide">
+              <div class="ah-row ah-between"><h3 class="ah-h3">Open rooms</h3><button id="ah-refresh" class="ah-ghost" type="button">Refresh</button></div>
+              <input id="ah-search" class="ah-input" placeholder="Search by driver name" autocomplete="off" aria-label="Search hosts" />
+              <div id="ah-rooms" class="room-list ah-rooms"><p class="empty-rooms">Looking for rooms…</p></div>
+            </div>
+          </section>
+
+          <section class="ah-view ah-ranks" data-view="ranks" hidden>
+            <div class="ah-col ah-wide">
+              <div class="ah-row ah-between"><h3 class="ah-h3">Top 10 drivers by wins</h3><button id="ah-lb-refresh" class="ah-ghost" type="button" data-ah-focus>Refresh</button></div>
+              <div id="ah-lb" class="leaderboard-list ah-lb"><p class="empty-rooms">Loading…</p></div>
+              <p id="ah-lb-status" class="ah-status"></p>
+            </div>
+          </section>
+        </main>
+      </div>
       <div id="dealership" class="dealership hidden" role="dialog" aria-modal="true" aria-label="Dealership">
         <div class="dl-name" id="dl-name" aria-hidden="true">RUMBLE</div>
         <canvas id="dl-canvas" aria-label="3D car. Drag to turn it."></canvas>
@@ -265,6 +330,7 @@
     <script src="vehicles.js"></script>
     <script src="world.js"></script>
     <script src="dealership.js"></script>
+    <script src="arena.js"></script>
     <script src="licence.js"></script>
     <script src="game.js"></script>
   </body>
