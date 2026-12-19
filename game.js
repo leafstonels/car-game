@@ -10,6 +10,7 @@
  *   licence.js .... the driver licence start screen (sign-up, sign-in with licence number + PIN)
  *   world.js ...... the open world: the map (roads, parking lot, blocks) as editable data, and driving around it
  *   dealership.js . the dealership: its building, the shop screen, prices and paint colours, and what the player owns (the garage)
+ *   arena.js ...... the arena building, its Host / Join / Leaderboard screen, the list of 1v1 arenas (and how to add one), and bets
  *   game.js ....... this file: everything else
  *
  * WHERE TO CHANGE WHAT
@@ -21,7 +22,8 @@
  *   The driver licence screen (fields, weight range, helmet colours, ages) ... licence.js
  *   The map: roads, parking lot, building plots, entrances, spawn point ... world.js (section W1)
  *   Car prices, paint colours, starting money, the shop screen ... dealership.js (section D1)
- *   The 1v1 arena's own code (kept for the future arena building): sections 08-16. Open the page with #arena on the end to try it.
+ *   The 1v1 arenas (what they look like, how to add a new one) ... arena.js (A1 and A2). The match code itself: sections 08-16.
+ *   Bets, the arena screen, the stadium building ... arena.js. (Open the page with #arena on the end to get the old plain menu.)
  *   Hosting, joining, rematch (PLAY AGAIN), leaving the room ... section 11
  *   Keyboard and mouse controls ... section 18
  *
@@ -117,6 +119,7 @@ const ui = {
   licenceScreen: $('#licence-screen'),
   leaderboardScreen: $('#leaderboard-screen'), leaderboardList: $('#leaderboard-list'), leaderboardStatus: $('#leaderboard-status'),
   nameHint: $('#name-hint'), myStats: $('#my-stats'), resultStats: $('#result-stats'), resultRematch: $('#result-rematch'), playAgain: $('#play-again'),
+  bet: $('#bet-display'), resultBet: $('#result-bet'),
   leaveButton: $('#leave-button'), notice: $('#game-notice'), resultTitle: $('#result-title'), resultMessage: $('#result-message'),
 };
 
@@ -602,23 +605,8 @@ const sun = new THREE.DirectionalLight('#fff2c9', 2.6);
 sun.position.set(24, 35, 18); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); scene.add(sun);
 
 const arenaGroup = new THREE.Group(); scene.add(arenaGroup); // everything that belongs to the 1v1 arena (hidden while in the open world)
-function sceneMesh(shape, color, x = 0, y = 0, z = 0, materialOptions = {}) {
-  const material = new THREE.MeshStandardMaterial({ color, roughness: .75, ...materialOptions });
-  const mesh = new THREE.Mesh(shape, material);
-  mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; arenaGroup.add(mesh);
-  return mesh;
-}
-const grass = sceneMesh(new THREE.PlaneGeometry(140, 100), '#72ae55'); grass.rotation.x = -Math.PI / 2;
-const arenaFloor = sceneMesh(new THREE.BoxGeometry(76, .3, 46), '#303840', 0, -.12, 0);
-const innerFloor = sceneMesh(new THREE.PlaneGeometry(72, 42), '#3c454e', 0, .04, 0); innerFloor.rotation.x = -Math.PI / 2;
-for (let z = -18; z <= 18; z += 8) sceneMesh(new THREE.BoxGeometry(.25, .045, 4), '#ffd84f', 0, .09, z, { emissive: '#6a5100', emissiveIntensity: .25 });
-function barrier(x, z, width, depth) { return sceneMesh(new THREE.BoxGeometry(width, 1.15, depth), '#e7e0d1', x, .55, z, { roughness: .9 }); }
-barrier(0, -22.5, 76, 1); barrier(0, 22.5, 76, 1); barrier(-37.5, 0, 1, 46); barrier(37.5, 0, 1, 46);
-for (const [x, z] of [[-32,-17],[32,-17],[-32,17],[32,17]]) sceneMesh(new THREE.ConeGeometry(.75, 2.5, 16), '#ff7748', x, 1.25, z);
-for (const z of [-15, 15]) {
-  const pad = sceneMesh(new THREE.CircleGeometry(3.4, 32), '#202a32', 0, .08, z); pad.rotation.x = -Math.PI / 2;
-  const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({length:33}, (_,i) => new THREE.Vector3(Math.cos(i/32*Math.PI*2)*3.35,.11,z+Math.sin(i/32*Math.PI*2)*3.35))), new THREE.LineBasicMaterial({ color: z < 0 ? '#38a6d8' : '#fa5959' })); arenaGroup.add(ring);
-}
+// The arena's floor, walls and scenery are built by arena.js (a different set for each arena the host can pick); the classic one is shown until a room says otherwise.
+if (typeof applyArena === 'function') applyArena('classic');
 
 function makeLabel(text, color) {
   const labelCanvas = document.createElement('canvas'); labelCanvas.width = 256; labelCanvas.height = 72;
@@ -778,7 +766,7 @@ function exitWorldMode() { if (worldMode && typeof leaveWorld === 'function') le
 function showLeaderboard() { exitWorldMode(); ui.licenceScreen?.classList.add('hidden'); ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.leaderboardScreen?.classList.remove('hidden'); }
 function showMenu() { exitWorldMode(); releaseControls(); ui.licenceScreen?.classList.add('hidden'); ui.leaderboardScreen?.classList.add('hidden'); refreshMyStats(); ui.join.classList.add('hidden'); ui.game.classList.add('hidden'); ui.menu.classList.remove('hidden'); }
 function showJoin() { exitWorldMode(); ui.licenceScreen?.classList.add('hidden'); ui.menu.classList.add('hidden'); ui.join.classList.remove('hidden'); }
-function showGame() { exitWorldMode(); releaseControls(); ui.licenceScreen?.classList.add('hidden'); ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.game.classList.remove('hidden'); ui.roomDisplay.textContent = room; fitRenderer(); }
+function showGame() { if (typeof closeArenaHub === 'function') closeArenaHub(true); exitWorldMode(); releaseControls(); ui.licenceScreen?.classList.add('hidden'); ui.menu.classList.add('hidden'); ui.join.classList.add('hidden'); ui.game.classList.remove('hidden'); ui.roomDisplay.textContent = room; fitRenderer(); }
 function updateRoomList() {
   const query = cleanName(ui.hostSearch.value).toLowerCase();
   const filtered = roomListCache.filter(item => item.meta.hostName.toLowerCase().includes(query));
@@ -786,8 +774,11 @@ function updateRoomList() {
   if (!filtered.length) { const empty = document.createElement('p'); empty.className = 'empty-rooms'; empty.textContent = query ? 'No open rooms match that driver.' : 'No public rooms are waiting right now.'; ui.roomList.append(empty); return; }
   for (const item of filtered) {
     const row = document.createElement('div'); row.className = 'room-row';
-    const identity = document.createElement('div'); const name = document.createElement('strong'); const detail = document.createElement('small'); name.textContent = item.meta.hostName; detail.textContent = `ROOM ${item.code} · 1 / 2 DRIVERS`; identity.append(name, detail);
-    const join = document.createElement('button'); join.type = 'button'; join.textContent = 'JOIN'; join.addEventListener('click', () => { ui.roomCode.value = item.code; joinRoom(); });
+    const identity = document.createElement('div'); const name = document.createElement('strong'); const detail = document.createElement('small'); name.textContent = item.meta.hostName;
+    const bet = roomBetOf(item), arenaName = arenaById(item.meta.arena).name; detail.textContent = `ROOM ${item.code} · ${arenaName}`; identity.append(name, detail);
+    if (bet) { const tag = document.createElement('em'); tag.className = 'bet-tag'; tag.textContent = `${betMoney(bet)} BET`; identity.append(tag); }
+    const join = document.createElement('button'); join.type = 'button'; join.textContent = 'JOIN'; const short = bet && !canAffordBet(bet); join.disabled = !!short; if (short) join.title = `You need ${betMoney(bet)}`;
+    join.addEventListener('click', () => { ui.roomCode.value = item.code; joinRoom(); });
     row.append(identity, join); ui.roomList.append(row);
   }
 }
@@ -806,10 +797,13 @@ async function refreshRooms() {
 // 11 · ROOM LIFECYCLE
 // Hosting, joining, polling, the countdown, and leaving.
 // ============================================================================
-async function hostRoom() {
+// options (from the arena screen): { arena: which arena, bet: money each player puts in (0 = none), public: listed under JOIN }
+async function hostRoom(options = {}) {
   if (!databaseReady(ui.menuStatus)) return;
+  const arenaId = arenaById(options.arena).id, bet = typeof garage !== 'undefined' && garage ? arenaCleanBet(options.bet) : 0;
+  if (bet && !canAffordBet(bet)) { setMenuStatus(`You need ${betMoney(bet)} to host this bet.`); return; }
   const name = await ensureDriver(ui.menuStatus); if (!name) return;
-  role = 'host'; room = randomRoom(); roomMeta = { hostName: name, hostVehicle: selectedCar().id, guestName: '', guestVehicle: '', public: true, status: 'waiting', createdAt: Date.now(), hostSeenAt: Date.now() }; state = createRoundState('waiting');
+  role = 'host'; room = randomRoom(); roomMeta = { hostName: name, hostVehicle: selectedCar().id, guestName: '', guestVehicle: '', public: options.public !== false, arena: arenaId, bet, status: 'waiting', createdAt: Date.now(), hostSeenAt: Date.now() }; state = createRoundState('waiting'); applyArena(arenaId);
   remoteInput = blankInput(); remoteTrack.reset(); lastP2ShotSeq = 0; lastP2HitSeq = 0; p2LastShotAt = 0;
   setMenuStatus('Creating your public room…');
   const record = { meta: roomMeta, players: { p1: playerRecord(name) }, inputs: { p1: blankInput(), p2: blankInput() }, state: packState() };
@@ -828,11 +822,15 @@ async function joinRoom() {
   try {
     const existing = await roomRequest();
     if (!existing?.meta || existing.meta.status !== 'waiting' || existing.players?.p2) throw new Error('Unavailable room');
+    const bet = arenaCleanBet(existing.meta.bet);
+    if (bet && !canAffordBet(bet)) throw new RoomRefused(`This room has a ${betMoney(bet)} bet. You need that much to join.`);
+    applyArena(existing.meta.arena);   // the guest plays in the arena the host chose
     await Promise.all([roomRequest('players/p2', 'PUT', playerRecord(name)), roomRequest('inputs/p2', 'PUT', blankInput())]);
     await roomRequest('meta', 'PATCH', { guestName: name, guestSeenAt: Date.now() });
     state = existing.state ? normalizeState(existing.state) : createRoundState('waiting'); roomMeta = { ...existing.meta, guestName: name }; showGame(); updateHud(); ui.connection.textContent = 'JOINED — WAITING FOR HOST'; startGuestPolling();
-  } catch { setJoinStatus('That room is unavailable. Refresh the list or check the room code.'); role = null; }
+  } catch (error) { setJoinStatus(error instanceof RoomRefused ? error.message : 'That room is unavailable. Refresh the list or check the room code.'); role = null; }
 }
+class RoomRefused extends Error {} // a room that exists but this player may not join (for example a bet they cannot afford)
 function closeRealtimeStreams() {
   if (inputStream) inputStream.close();
   if (stateStream) stateStream.close();
@@ -933,7 +931,7 @@ function rivalName() { return String((role === 'host' ? roomMeta?.guestName : ro
 function rematchPressed() { return role === 'host' ? !!state.match.replay.p1 : (guestReplay || !!state.match.replay.p2); }
 function rivalWantsRematch() { return role === 'host' ? !!state.match.replay.p2 : !!state.match.replay.p1; }
 function requestRematch() {
-  if (state.match.status !== 'finished' || rematchPressed() || opponentHasLeft()) return;
+  if (state.match.status !== 'finished' || rematchPressed() || opponentHasLeft() || !rematchAffordable()) return;
   if (role === 'host') { state.match.replay.p1 = true; lastStateSent = 0; maybeStartRematch(); }
   else if (role === 'guest') { guestReplay = true; sendGuestInput(); }
 }
@@ -945,7 +943,7 @@ function closeRoomAndReturn() {
   if (role === 'guest' && room) roomRequest('players/p2', 'PATCH', { leftAt: Date.now() }).catch(() => {});
   closeRealtimeStreams(); clearInterval(roomTimer); roomTimer = null; room = ''; role = null; roomMeta = null; remoteInput = blankInput(); guestPrediction = null;
   guestShots = []; guestReplay = false; guestShotSeq = 0; guestCooldownUntil = 0; lastGuestShot = null; guestHitSeq = 0; lastGuestHitId = ''; lastJumpSent = 0; reportedShells.clear(); hiddenShells.clear(); remoteTrack.reset(); remoteDisplay = null; hostClockOffset = 0; hostClockKnown = false; stateWriteQueued = false; inputWriteQueued = false;
-  state = createRoundState('waiting'); hideResult(); showMenu();
+  state = createRoundState('waiting'); hideResult(); returnFromArena(); // arena.js: back outside the stadium (or the old menu with #arena)
 }
 // The LEAVE button. In the middle of a match the first click only arms it ("CLICK AGAIN TO LEAVE"), so a stray click can't throw a game away.
 function handleLeaveClick() {
@@ -978,7 +976,7 @@ function normalizeState(raw) {
   };
 }
 function applyGuestSnapshot(raw) {
-  if (!raw?.match || !raw?.cars) return;
+  if (role !== 'guest' || !raw?.match || !raw?.cars) return; // (a late answer from a room the player has already left must not touch the game)
   const next = normalizeState(raw);
   if (Number.isFinite(next.sentAt)) { // best estimate of the clock difference = the snapshot that travelled fastest
     const difference = next.sentAt - Date.now();
@@ -1019,6 +1017,7 @@ function clampToArena(car) {
   if (worldMode) return; // the open world has its own, much bigger boundary (world.js)
   car.x = clamp(car.x, -CONFIG.arena.halfWidth + 2, CONFIG.arena.halfWidth - 2);
   car.z = clamp(car.z, -CONFIG.arena.halfDepth + 2, CONFIG.arena.halfDepth - 2);
+  if (typeof arenaPushOut === 'function') arenaPushOut(car); // some arenas have obstacles (arena.js)
 }
 // ---- 13b · Driving, boost and jump --------------------------------------------
 // Boost (Shift) and jump (F), for vehicles that have them. Runs for the local player's own car only;
@@ -1078,6 +1077,7 @@ function updateProjectiles(dt, now) {
   const remaining = [];
   for (const projectile of state.projectiles) {
     projectile.x += Math.sin(projectile.angle) * CONFIG.projectileSpeed * dt; projectile.z += Math.cos(projectile.angle) * CONFIG.projectileSpeed * dt;
+    if (typeof arenaBlocksShell === 'function' && arenaBlocksShell(projectile.x, projectile.z)) continue; // a shell that reaches an obstacle is gone
     const target = state.cars[opponentKey(projectile.owner)], targetVehicle = vehicleOf(target);
     if (projectile.owner === 'p1' && guestDecidesHits(target)) {
       // The guest decides whether this shell hit it (see checkIncomingShells), so we do not judge it here.
@@ -1118,6 +1118,7 @@ function finishMatch(winner, now) {
 // Host: the guest's pose packet arrives (from the event stream). The pose is
 // sanity-clamped, stored for hit detection, and buffered for smooth drawing.
 function acceptGuestPacket(packet) {
+  if (role !== 'host') return;
   remoteInput = packet;
   if (state.match.status === 'finished' && packet.replay && packet.round === state.match.round && !state.match.replay.p2) { // the guest pressed PLAY AGAIN
     state.match.replay.p2 = true; lastStateSent = 0; maybeStartRematch(); return;
@@ -1183,6 +1184,7 @@ function updateGuestShots(dt) {
     if (shot.dead) return false;
     shot.x += Math.sin(shot.angle) * CONFIG.projectileSpeed * dt; shot.z += Math.cos(shot.angle) * CONFIG.projectileSpeed * dt;
     if (now - shot.born > CONFIG.projectileLifetimeMs || Math.abs(shot.x) > 39 || Math.abs(shot.z) > 25) return false;
+    if (typeof arenaBlocksShell === 'function' && arenaBlocksShell(shot.x, shot.z)) return false;
     // Cosmetic only: the shot disappears where the guest *sees* the rival. Damage is the host's call.
     return !(target && !dodged && Math.hypot(shot.x - target.x, shot.z - target.z) < targetVehicle.hitRadius);
   });
@@ -1357,6 +1359,7 @@ function updateHud() {
   if (state.match.status === 'match' && performance.now() - lastNetworkError > 3000) {
     setConnection(`LIVE — HOLD RMB TO FIRE${netMs ? ` · NET ${Math.round(netMs / 5) * 5} MS` : ''}`);
   }
+  betTick(); setText(ui.bet, betBadgeText());
   updateCountdown(); updateCooldown(); updateResult(); updateGameNotice(); checkMatchResult();
 }
 // A notice when the other player has left, and the LEAVE button's label.
@@ -1385,9 +1388,11 @@ function updateResult() {
   // PLAY AGAIN needs both players: show who has pressed, and stop offering it if the other player left.
   const pressed = rematchPressed(), left = opponentHasLeft();
   if (ui.resultRematch) setText(ui.resultRematch, left ? `${rivalName()} LEFT THE ROOM` : pressed ? `WAITING FOR ${rivalName()}…` : rivalWantsRematch() ? `${rivalName()} WANTS A REMATCH!` : '');
-  if (ui.playAgain) { setProp(ui.playAgain, 'disabled', pressed || left); setText(ui.playAgain, pressed ? 'WAITING…' : 'PLAY AGAIN'); }
+  if (ui.resultBet) setText(ui.resultBet, betResultText());
+  const broke = !rematchAffordable();
+  if (ui.playAgain) { setProp(ui.playAgain, 'disabled', pressed || left || broke); setText(ui.playAgain, pressed ? 'WAITING…' : 'PLAY AGAIN'); }
 }
-function hideResult() { ui.result.classList.add('hidden'); if (ui.resultStats) setText(ui.resultStats, ''); if (ui.resultRematch) setText(ui.resultRematch, ''); }
+function hideResult() { ui.result.classList.add('hidden'); if (ui.resultBet) setText(ui.resultBet, ''); if (ui.resultStats) setText(ui.resultStats, ''); if (ui.resultRematch) setText(ui.resultRematch, ''); }
 // ============================================================================
 // 17 · MAIN LOOP
 // Runs every frame: simulate -> send -> draw.
@@ -1429,7 +1434,7 @@ function gameLoop(now) {
 $('#previous-car').addEventListener('click', () => { selectedCarIndex = (selectedCarIndex - 1 + VEHICLES.length) % VEHICLES.length; updateCarPicker(); });
 $('#next-car').addEventListener('click', () => { selectedCarIndex = (selectedCarIndex + 1) % VEHICLES.length; updateCarPicker(); });
 $('#select-car').addEventListener('click', updateCarPicker);
-$('#host-button').addEventListener('click', hostRoom);
+$('#host-button').addEventListener('click', () => hostRoom());
 $('#open-join').addEventListener('click', () => { if (validatePlayer(ui.menuStatus)) showJoin(); });
 $('#back-to-menu').addEventListener('click', showMenu);
 $('#refresh-rooms').addEventListener('click', refreshRooms);
@@ -1450,7 +1455,7 @@ function isTyping(event) {
   return !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 }
 window.addEventListener('keydown', event => {
-  if (isTyping(event) || !gameScreenActive() || (typeof licenceOverlayOpen === 'function' && licenceOverlayOpen()) || (typeof dealershipOpen === 'function' && dealershipOpen())) return; // (the licence card and the dealership pause the controls)
+  if (isTyping(event) || !gameScreenActive() || (typeof licenceOverlayOpen === 'function' && licenceOverlayOpen()) || (typeof dealershipOpen === 'function' && dealershipOpen()) || (typeof arenaHubOpen === 'function' && arenaHubOpen())) return; // (the licence card, the dealership and the arena screen pause the controls)
   const key = String(event.key || '').toLowerCase();
   if (DRIVE_KEYS.includes(key)) { event.preventDefault(); keys[key] = true; }
   else if (key === 'shift' && !event.repeat) pendingActions.boost = true;                 // Left Shift: boost
