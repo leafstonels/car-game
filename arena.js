@@ -397,7 +397,20 @@ function paintArenaGround(ctx, X, Z, S, world) {
   ctx.strokeStyle = '#f2b630'; ctx.lineWidth = S(.55); ctx.lineJoin = 'miter';
   for (let z = f.z1 - 4; z > H.z1 + 10; z -= 6) { ctx.beginPath(); ctx.moveTo(X(g.x - 3.5), Z(z + 2.2)); ctx.lineTo(X(g.x), Z(z - 1.2)); ctx.lineTo(X(g.x + 3.5), Z(z + 2.2)); ctx.stroke(); }
   for (let i = 0; i < 16; i++) for (let j = 0; j < 2; j++) rect(lane.x0 + i * 2, H.z1 + 4 + j * 2, lane.x0 + i * 2 + 2, H.z1 + 6 + j * 2, (i + j) % 2 ? '#f4f4f0' : '#1b1e24');
-  if (gaps.E?.length) { const [a, b] = gaps.E[0], mid = (a + b) / 2; rect(lane.x1, mid - 4, f.x1, mid + 4, '#4a5058'); rect(lane.x1, mid - 4, f.x1, mid - 3.7, '#f4f4f0'); rect(lane.x1, mid + 3.7, f.x1, mid + 4, '#f4f4f0'); } // a lane from the east opening too
+  // the east lane (to the cafe-side entrance) and the spectators' car park
+  const eg = geo.eastGate, bd = cfg.bay.depth, tarmac = '#353b41';
+  rect(eg.x, eg.z0, f.x1, eg.z1, '#4a5058'); rect(eg.x, eg.z0, f.x1, eg.z0 + .35, '#f4f4f0'); rect(eg.x, eg.z1 - .35, f.x1, eg.z1, '#f4f4f0');
+  ctx.strokeStyle = '#f2b630'; ctx.lineWidth = S(.55); ctx.lineJoin = 'miter';
+  for (let x = f.x1 - 5; x > eg.x + 12; x -= 6) { ctx.beginPath(); ctx.moveTo(X(x + 2.2), Z(eg.z - 3.5)); ctx.lineTo(X(x - 1.2), Z(eg.z)); ctx.lineTo(X(x + 2.2), Z(eg.z + 3.5)); ctx.stroke(); }
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 2; j++) rect(eg.x + 4 + j * 2, eg.z0 + i * 2, eg.x + 6 + j * 2, eg.z0 + i * 2 + 2, (i + j) % 2 ? '#f4f4f0' : '#1b1e24');
+  geo.lots.forEach((lot, index) => {
+    rect(lot.x0 - .6, lot.z0 - .6, lot.x1 + .6, lot.z1 + .6, tarmac);
+    const ax0 = lot.x0 + bd, ax1 = lot.x1 - bd;                                                    // the aisle between the two columns of bays
+    if (index === 0) rect(ax0, lot.z1, ax1, eg.z0, tarmac); else rect(ax0, eg.z1, ax1, lot.z0, tarmac);
+    ctx.strokeStyle = '#f4f4f0'; ctx.lineWidth = S(.14);
+    for (const bay of geo.bays.filter(candidate => candidate.lot === index)) ctx.strokeRect(X(bay.x0), Z(bay.z0), S(bay.x1 - bay.x0), S(bay.z1 - bay.z0));
+    ctx.strokeStyle = '#f2b630'; ctx.lineWidth = S(.16); ctx.setLineDash([S(1.6), S(1.6)]); ctx.beginPath(); ctx.moveTo(X((ax0 + ax1) / 2), Z(lot.z0)); ctx.lineTo(X((ax0 + ax1) / 2), Z(lot.z1)); ctx.stroke(); ctx.setLineDash([]);
+  });
 }
 
 function buildArenaBuilding(group, block, geo) {
@@ -426,9 +439,9 @@ function buildArenaBuilding(group, block, geo) {
   for (const r of geo.borders) rb(r, 0, cfg.border.height, '#e4e0d4');
   for (const bed of geo.gardens) {
     rb(bed, 0, .35, '#8a8f98'); rb({ x0: bed.x0 + .35, x1: bed.x1 - .35, z0: bed.z0 + .35, z1: bed.z1 - .35 }, .35, .9, '#3f8f3a', { roughness: 1 });
-    const cx = (bed.x0 + bed.x1) / 2, cz = (bed.z0 + bed.z1) / 2, w = bed.x1 - bed.x0;
-    tree(cx - w * .25, cz - 2, 1.1); tree(cx + w * .25, cz + 2, 1.1); tree(cx, cz - 3.5, .85);
-    for (const [dx, dz] of [[-w * .38, 3.5], [w * .38, -3.5], [0, 4]]) { const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 1), new THREE.MeshStandardMaterial({ color: '#357a35', roughness: 1, flatShading: true })); bush.position.set(cx + dx, 1.4, cz + dz); bush.castShadow = true; group.add(bush); }
+    const cx = (bed.x0 + bed.x1) / 2, cz = (bed.z0 + bed.z1) / 2, w = bed.x1 - bed.x0, d = bed.z1 - bed.z0, a = Math.min(2, d * .14), c = Math.min(3.5, d * .28);
+    tree(cx - w * .25, cz - a, 1.1); tree(cx + w * .25, cz + a, 1.1); tree(cx, cz - c, .85);
+    for (const [dx, dz] of [[-w * .38, c], [w * .38, -c], [0, c + .3]]) { const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 1), new THREE.MeshStandardMaterial({ color: '#357a35', roughness: 1, flatShading: true })); bush.position.set(cx + dx, 1.4, cz + dz); bush.castShadow = true; group.add(bush); }
   }
   const inGap = (list, v, pad = 3) => (list || []).some(([a, b]) => v > a - pad && v < b + pad);
   for (let x = 12; x < outer.x1; x += 16) { tree(x, outer.z0 + 2, .9); if (!inGap(gaps.S, x)) tree(x, outer.z1 - 2, .9); }
@@ -449,9 +462,20 @@ function buildArenaBuilding(group, block, geo) {
     const lampCap = addBox(2.4, .5, 2.4, glow('#fff2c4', 1.6), cx, towerH + 1.1, (tower.z0 + tower.z1) / 2, false);
     addBox(.3, 1.2, .3, new THREE.MeshStandardMaterial({ color: '#6d747c' }), cx, towerH + .5, (tower.z0 + tower.z1) / 2, false);
   });
-  addPlane(g.width, 3.4, basic(sign('ARENA', 'HOST  ·  JOIN  ·  LEADERBOARD', '#0c1018', '#ffffff', amber)), g.x, 11.1, H.z1 + .25);
+  const entrance = basic(sign('ARENA', 'ENTRANCE', '#0c1018', '#ffffff', amber));
+  addPlane(g.width, 3.4, entrance, g.x, 11.1, H.z1 + .25);
   for (const x of [g.x0, g.x1]) rb({ x0: x - .35, x1: x + .35, z0: H.z1 - T, z1: H.z1 + .3 }, 0, g.height, trim, { metalness: .5, roughness: .35, cast: false }); // metal door posts
   rb({ x0: g.x0, x1: g.x1, z0: H.z1 - T - 3, z1: H.z1 + 3 }, .12, .16, '#4a5058', { cast: false });                                                            // the threshold
+  { // the east (cafe side) entrance: a lintel over the opening, two posts and a sign facing the lane
+    const eg = geo.eastGate, ex = H.x1;
+    rb({ x0: ex - T, x1: ex, z0: eg.z0, z1: eg.z1 }, eg.height, wallH, navy); rb({ x0: ex - T - .1, x1: ex + .2, z0: eg.z0, z1: eg.z1 }, wallH - .5, wallH + .6, trim, { metalness: .5, roughness: .35, cast: false });
+    for (const post of geo.pillars) {
+      rb(post, 0, 11, navy); rb({ x0: post.x0 - .25, x1: post.x1 + .25, z0: post.z0 - .25, z1: post.z1 + .25 }, 11, 11.6, trim, { metalness: .5, roughness: .35, cast: false }); rb({ x0: post.x0 - .06, x1: post.x1 + .06, z0: post.z0 - .06, z1: post.z1 + .06 }, 5, 5.6, '#e0a526', { cast: false, roughness: .5 });
+      addBox(1.2, .4, 1.2, glow('#fff2c4', 1.6), (post.x0 + post.x1) / 2 + .5, 11.8, (post.z0 + post.z1) / 2, false);
+    }
+    addPlane(eg.width, 3.4, entrance, ex + .25, 11.1, eg.z, Math.PI / 2);
+    rb({ x0: ex - T - 3, x1: ex + 3, z0: eg.z0, z1: eg.z1 }, .12, .16, '#4a5058', { cast: false });
+  }
   const goldMat = new THREE.MeshStandardMaterial({ color: '#f2c14e', metalness: .7, roughness: .28, emissive: '#7a5200', emissiveIntensity: .35 });
   arenaTrophy = new THREE.Group(); { // the spinning trophy over the gate
     const add = (geometry, x, y, z) => { const mesh = new THREE.Mesh(geometry, goldMat); mesh.position.set(x, y, z); mesh.castShadow = true; arenaTrophy.add(mesh); return mesh; };
@@ -459,7 +483,6 @@ function buildArenaBuilding(group, block, geo) {
     for (const side of [-1, 1]) { const handle = add(new THREE.TorusGeometry(.6, .12, 8, 16, Math.PI), side * 1.25, 2.95, 0); handle.rotation.z = side * -Math.PI / 2; }
     arenaTrophy.position.set(g.x, wallH + .6, H.z1 - T / 2); arenaTrophy.scale.setScalar(1.35); group.add(arenaTrophy);
   }
-  const big = makeSign(block.label, '1V1 CAR COMBAT'), signWidth = 30; big.scale.set(signWidth, signWidth * 168 / 512, 1); big.position.set(g.x, 25, H.z1); group.add(big);
 
   // ---- inside: the floor, with painted lines and the red/white kerb at the foot of the stands ----
   const fx0 = H.x0 + T, fx1 = H.x1 - T, fz0 = H.z0 + T, fz1 = H.z1 - T, fw = fx1 - fx0, fd = fz1 - fz0, ppu = 8;
@@ -477,6 +500,7 @@ function buildArenaBuilding(group, block, geo) {
     ctx.beginPath(); ctx.roundRect(X(fx0 + 16), Z(fz0 + 20), (fw - 32) * ppu, (fd - 26) * ppu, 14 * ppu); ctx.stroke();                              // the oval lane
     ctx.beginPath(); ctx.arc(X(P.x), Z(P.z), (P.radius + 4) * ppu, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);                            // dashes round the disc
     for (let i = 0; i < 16; i++) for (let j = 0; j < 2; j++) { ctx.fillStyle = (i + j) % 2 ? '#f4f4f0' : '#15171e'; ctx.fillRect(X(g.x0 + i), Z(fz1 - 4 + j * 1.5), ppu, 1.5 * ppu); } // the start / finish line across the gate
+    for (let i = 0; i < 16; i++) for (let j = 0; j < 2; j++) { ctx.fillStyle = (i + j) % 2 ? '#f4f4f0' : '#15171e'; ctx.fillRect(X(fx1 - 4 + j * 1.5), Z(geo.eastGate.z0 + i), 1.5 * ppu, ppu); } // and across the east gate
   });
   const floorPlane = new THREE.Mesh(new THREE.PlaneGeometry(fw, fd), new THREE.MeshStandardMaterial({ map: floor, roughness: .9 })); floorPlane.rotation.x = -Math.PI / 2; floorPlane.position.set((fx0 + fx1) / 2, .11, (fz0 + fz1) / 2); floorPlane.receiveShadow = true; group.add(floorPlane);
 
@@ -496,30 +520,55 @@ function buildArenaBuilding(group, block, geo) {
       addBox(r.x1 - r.x0, height, r.z1 - r.z0, mat, (r.x0 + r.x1) / 2, height / 2, (r.z0 + r.z1) / 2);
     }
   }
-  // advertising boards at the foot of the stands and along the walls
-  const sponsorTex = text(1024, 128, (ctx, w, h) => {
-    const cells = [['ROAD RUMBLE', red, '#ffffff'], ['IRON TANK CO.', amber, '#15171e'], ['BOLT MOTORS', '#2c6fe0', '#ffffff'], ['LAST CAR STANDING', '#15171e', amber]];
-    cells.forEach(([label, bg, fg], i) => { ctx.fillStyle = bg; ctx.fillRect(i * 256, 0, 256, h); ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `800 ${label.length > 12 ? 25 : 34}px Arial`; ctx.fillText(label, i * 256 + 128, h / 2 + 2); });
-  });
-  const sponsor = (width, height, tiles) => { const tex = sponsorTex.clone(); tex.needsUpdate = true; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(tiles, 1); return new THREE.MeshBasicMaterial({ map: tex }); };
-  const N = geo.stands[0], W = geo.stands[1], E = geo.stands[2];
-  addPlane(N.x1 - N.x0, 1.2, sponsor(0, 0, (N.x1 - N.x0) / 9.6), (N.x0 + N.x1) / 2, .75, N.z1 + .03);                        // facing south
-  addPlane(W.z1 - W.z0, 1.2, sponsor(0, 0, (W.z1 - W.z0) / 9.6), W.x1 + .03, .75, (W.z0 + W.z1) / 2, Math.PI / 2);
-  addPlane(E.z1 - E.z0, 1.2, sponsor(0, 0, (E.z1 - E.z0) / 9.6), E.x0 - .03, .75, (E.z0 + E.z1) / 2, -Math.PI / 2);
-  addPlane(N.x1 - N.x0, 3, sponsor(0, 0, (N.x1 - N.x0) / 24), (N.x0 + N.x1) / 2, 11.1, fz0 + .03);                           // high on the north wall
-  addPlane(W.z1 - W.z0, 3, sponsor(0, 0, (W.z1 - W.z0) / 24), fx0 + .03, 11.1, (W.z0 + W.z1) / 2, Math.PI / 2);
-  addPlane(E.z1 - E.z0, 3, sponsor(0, 0, (E.z1 - E.z0) / 24), fx1 - .03, 11.1, (E.z0 + E.z1) / 2, -Math.PI / 2);
-  addPlane(g.x0 - fx0 - 1, 3.4, sponsor(0, 0, (g.x0 - fx0 - 1) / 24), (fx0 + g.x0) / 2, 4.2, fz1 - .03, Math.PI);           // beside the gate, inside
-  addPlane(fx1 - g.x1 - 1, 3.4, sponsor(0, 0, (fx1 - g.x1 - 1) / 24), (fx1 + g.x1) / 2, 4.2, fz1 - .03, Math.PI);
+  // advertising for the three places in town: the cafe, the repair shop and the dealership. Each strip is drawn at exactly the shape of the board it
+  // goes on (so nothing is squashed or cut off at the ends) and every ad is fitted to its own panel.
+  const fit = (ctx, words, maxWidth, size, weight = 800) => { ctx.font = `${weight} ${size}px Arial`; while (size > 8 && ctx.measureText(words).width > maxWidth) { size -= 1; ctx.font = `${weight} ${size}px Arial`; } return size; };
+  const adIcons = {
+    cup(ctx, x, y, r, colour) { ctx.fillStyle = colour; ctx.fillRect(x - r * .6, y - r * .1, r * 1.2, r * .9); ctx.lineWidth = r * .16; ctx.strokeStyle = colour; ctx.beginPath(); ctx.arc(x + r * .6, y + r * .3, r * .32, -Math.PI / 2, Math.PI / 2); ctx.stroke(); ctx.fillRect(x - r * .9, y + r * .85, r * 1.8, r * .14); for (const dx of [-.3, .1, .5]) { ctx.beginPath(); ctx.moveTo(x + dx * r, y - r * .25); ctx.quadraticCurveTo(x + dx * r + r * .2, y - r * .5, x + dx * r, y - r * .8); ctx.stroke(); } },
+    gear(ctx, x, y, r, colour) { ctx.fillStyle = colour; for (let i = 0; i < 8; i++) { ctx.save(); ctx.translate(x, y); ctx.rotate(i / 8 * Math.PI * 2); ctx.fillRect(-r * .16, -r * .95, r * .32, r * .4); ctx.restore(); } ctx.beginPath(); ctx.arc(x, y, r * .7, 0, Math.PI * 2); ctx.fill(); ctx.globalCompositeOperation = 'destination-out'; ctx.beginPath(); ctx.arc(x, y, r * .3, 0, Math.PI * 2); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; },
+    car(ctx, x, y, r, colour) { ctx.fillStyle = colour; ctx.fillRect(x - r * .95, y - r * .05, r * 1.9, r * .5); ctx.beginPath(); ctx.moveTo(x - r * .55, y - .05 * r); ctx.lineTo(x - r * .3, y - r * .5); ctx.lineTo(x + r * .35, y - r * .5); ctx.lineTo(x + r * .65, y - r * .05); ctx.fill(); ctx.fillStyle = '#14110c'; for (const dx of [-.5, .5]) { ctx.beginPath(); ctx.arc(x + dx * r, y + r * .45, r * .22, 0, Math.PI * 2); ctx.fill(); } ctx.fillStyle = colour; for (const dx of [-.5, .5]) { ctx.beginPath(); ctx.arc(x + dx * r, y + r * .45, r * .09, 0, Math.PI * 2); ctx.fill(); } },
+  };
+  const ADS = [
+    { title: 'HIDDEN GEMS', sub: 'CAFE · COFFEE & CAKE', bg: '#3b2416', fg: '#fff1dc', accent: '#e9a23b', icon: 'cup' },
+    { title: 'REPAIR FLOW', sub: 'FIX IT. FAST.', bg: '#10243a', fg: '#ffffff', accent: '#ff7a1a', icon: 'gear' },
+    { title: 'DEALERSHIP', sub: 'NEW CARS · NEW PAINT', bg: '#14110c', fg: '#f6e3a8', accent: '#f2c14e', icon: 'car' },
+  ];
+  const drawAd = (ctx, w, h, ad) => {
+    ctx.fillStyle = ad.bg; ctx.fillRect(0, 0, w, h); ctx.strokeStyle = ad.accent; ctx.globalAlpha = .9; ctx.lineWidth = Math.max(2, h * .035); ctx.strokeRect(h * .06, h * .06, w - h * .12, h - h * .12); ctx.globalAlpha = 1;
+    const iconR = h * .3, pad = h * .17, wide = w / h > 2.9, iconX = pad + iconR;
+    ctx.save(); adIcons[ad.icon](ctx, iconX, h * .5, iconR, ad.accent); ctx.restore();
+    const left = iconX + iconR + pad * .8, room = w - left - pad, centre = left + room / 2;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = ad.fg; const titleSize = fit(ctx, ad.title, room, h * (wide ? .36 : .3)); ctx.fillText(ad.title, centre, h * (wide ? .38 : .4));
+    ctx.fillStyle = ad.accent; fit(ctx, ad.sub, room, Math.min(h * .17, titleSize * .5), 700); ctx.fillText(ad.sub, centre, h * (wide ? .68 : .68));
+  };
+  const adStrip = (width, height) => { // a material for a board `width` x `height` units: tiles of the three ads, repeated a whole number of times
+    const tiles = Math.max(1, Math.round(width / (height * 12))), cellAspect = width / (tiles * 3 * height), ch = 128, cw = Math.round(ch * cellAspect);
+    const tex = text(cw * 3, ch, ctx => ADS.forEach((ad, i) => { ctx.save(); ctx.translate(i * cw, 0); ctx.beginPath(); ctx.rect(0, 0, cw, ch); ctx.clip(); drawAd(ctx, cw, ch, ad); ctx.restore(); }));
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(tiles, 1); return new THREE.MeshBasicMaterial({ map: tex });
+  };
+  const N = geo.stands[0], W = geo.stands[1], E = geo.stands[2], boardH = 1.2, bannerH = 2.4, bannerY = 9.9;
+  const floorSpan = { x0: W.x1, x1: E.x0 };                                                                          // (between the side stands, so the board is not buried in them)
+  addPlane(floorSpan.x1 - floorSpan.x0, boardH, adStrip(floorSpan.x1 - floorSpan.x0, boardH), (floorSpan.x0 + floorSpan.x1) / 2, .75, N.z1 + .03);   // at the foot of the north stand, facing south
+  addPlane(W.z1 - W.z0, boardH, adStrip(W.z1 - W.z0, boardH), W.x1 + .03, .75, (W.z0 + W.z1) / 2, Math.PI / 2);
+  addPlane(E.z1 - E.z0, boardH, adStrip(E.z1 - E.z0, boardH), E.x0 - .03, .75, (E.z0 + E.z1) / 2, -Math.PI / 2);
+  addPlane(N.x1 - N.x0, bannerH, adStrip(N.x1 - N.x0, bannerH), (N.x0 + N.x1) / 2, bannerY, fz0 + .03);                // high on the walls, above the crowd and under the canopy
+  addPlane(W.z1 - W.z0, bannerH, adStrip(W.z1 - W.z0, bannerH), fx0 + .03, bannerY, (W.z0 + W.z1) / 2, Math.PI / 2);
+  addPlane(E.z1 - E.z0, bannerH, adStrip(E.z1 - E.z0, bannerH), fx1 - .03, bannerY, (E.z0 + E.z1) / 2, -Math.PI / 2);
+  addPlane(g.x0 - fx0 - 1, bannerH, adStrip(g.x0 - fx0 - 1, bannerH), (fx0 + g.x0 - 1) / 2 + .5, 4.4, fz1 - .03, Math.PI);   // beside the south gate, inside
+  addPlane(fx1 - g.x1 - 1, bannerH, adStrip(fx1 - g.x1 - 1, bannerH), (fx1 + g.x1 + 1) / 2 - .5, 4.4, fz1 - .03, Math.PI);
 
-  // ---- canopy roofs over the stands, with a row of lights under the edge, and the hanging screen ----
-  const canopy = new THREE.MeshStandardMaterial({ color: '#1d2028', roughness: .6, metalness: .3 }), canopyEdge = new THREE.MeshStandardMaterial({ color: amber, roughness: .5, emissive: '#7a5200', emissiveIntensity: .35 });
-  const roof = (x0, x1, z0, z1, tiltAxis) => { const mesh = addBox(x1 - x0, .5, z1 - z0, canopy, (x0 + x1) / 2, 11.9, (z0 + z1) / 2); if (tiltAxis === 'z') mesh.rotation.x = .06; else mesh.rotation.z = tiltAxis; return mesh; };
-  roof(fx0, fx1, fz0, fz0 + 19, 'z'); roof(fx0, fx0 + 14, W.z0 - 2, W.z1 + 2, -.06); roof(fx1 - 14, fx1, E.z0 - 2, E.z1 + 2, .06);
-  addBox(fx1 - fx0, .35, .4, canopyEdge, (fx0 + fx1) / 2, 11.5, fz0 + 19, false); addBox(.4, .35, W.z1 - W.z0 + 4, canopyEdge, fx0 + 14, 11.5, (W.z0 + W.z1) / 2, false); addBox(.4, .35, E.z1 - E.z0 + 4, canopyEdge, fx1 - 14, 11.5, (E.z0 + E.z1) / 2, false);
+  // ---- canopy roofs over the stands (flat, held up by girders under them), a row of lights under the edge, and the screen hung from the girders ----
+  const canopy = new THREE.MeshStandardMaterial({ color: '#1d2028', roughness: .6, metalness: .3 }), canopyEdge = new THREE.MeshStandardMaterial({ color: amber, roughness: .5, emissive: '#7a5200', emissiveIntensity: .35 }), steel = new THREE.MeshStandardMaterial({ color: '#59616b', roughness: .45, metalness: .7 });
+  const roofY = 11.9, roofDepth = 19, northFront = fz0 + roofDepth;
+  addBox(fx1 - fx0, .5, roofDepth, canopy, (fx0 + fx1) / 2, roofY, fz0 + roofDepth / 2);
+  addBox(14, .5, W.z1 - W.z0 + 4, canopy, fx0 + 7, roofY, (W.z0 + W.z1) / 2); addBox(14, .5, E.z1 - E.z0 + 4, canopy, fx1 - 7, roofY, (E.z0 + E.z1) / 2);
+  addBox(fx1 - fx0, .35, .4, canopyEdge, (fx0 + fx1) / 2, 11.55, northFront - .2, false); addBox(.4, .35, W.z1 - W.z0 + 4, canopyEdge, fx0 + 13.8, 11.55, (W.z0 + W.z1) / 2, false); addBox(.4, .35, E.z1 - E.z0 + 4, canopyEdge, fx1 - 13.8, 11.55, (E.z0 + E.z1) / 2, false);
+  for (let x = fx0 + 8; x < fx1 - 6; x += 14) addBox(.5, .55, roofDepth - 1.6, steel, x, roofY - .52, fz0 + (roofDepth - 1.6) / 2, false);   // girders under the north roof
+  for (const [x0, rx] of [[fx0, 1], [fx1, -1]]) for (let z = W.z0 - 1; z < W.z1 + 2; z += 6) addBox(12.4, .5, .45, steel, x0 + rx * 6.4, roofY - .5, z, false);
   const lampMat = glow('#fff6d8', 1.5);
-  for (let x = fx0 + 6; x < fx1 - 4; x += 9) addBox(2.4, .15, .5, lampMat, x, 11.2, fz0 + 18.6, false);
-  for (let z = W.z0; z < W.z1; z += 7) { addBox(.5, .15, 2.4, lampMat, fx0 + 13.6, 11.2, z + 2, false); addBox(.5, .15, 2.4, lampMat, fx1 - 13.6, 11.2, z + 2, false); }
+  for (let x = fx0 + 6; x < fx1 - 4; x += 9) addBox(2.4, .15, .5, lampMat, x, 11.45, northFront - .6, false);
+  for (let z = W.z0; z < W.z1; z += 7) { addBox(.5, .15, 2.4, lampMat, fx0 + 13.2, 11.45, z + 2, false); addBox(.5, .15, 2.4, lampMat, fx1 - 13.2, 11.45, z + 2, false); }
   const screenTex = text(1024, 352, (ctx, w, h) => {
     const bg = ctx.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#16181f'); bg.addColorStop(1, '#0a0b0f'); ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = red; ctx.fillRect(0, 0, w, 14); ctx.fillStyle = amber; ctx.fillRect(0, h - 14, w, 14);
@@ -527,10 +576,13 @@ function buildArenaBuilding(group, block, geo) {
     ctx.fillStyle = amber; ctx.font = '800 64px Arial'; if ('letterSpacing' in ctx) ctx.letterSpacing = '14px'; ctx.fillText('LAST CAR STANDING', w / 2, 220);
     ctx.fillStyle = '#9aa3ae'; ctx.font = '700 34px Arial'; if ('letterSpacing' in ctx) ctx.letterSpacing = '8px'; ctx.fillText('DRIVE ONTO THE RED DISC TO PLAY', w / 2, 292);
   });
-  { const bx = (fx0 + fx1) / 2, bz = fz0 + 19.4, by = 8.4;
-    addBox(26, 6, 1.6, new THREE.MeshStandardMaterial({ color: '#0d0f14', roughness: .5, metalness: .4 }), bx, by, bz);
-    addPlane(25, 25 * 352 / 1024 > 5.6 ? 5.6 : 25 * 352 / 1024, basic(screenTex), bx, by, bz + .83);
-    for (const dx of [-11, 11]) addBox(.12, 3.6, .12, new THREE.MeshStandardMaterial({ color: '#6d747c', metalness: .6 }), bx + dx, by + 4.8, bz - .2, false);
+  { // the hanging screen: a frame bolted to a cross-beam, which is bolted to two main girders, which are part of the roof
+    const bx = (fx0 + fx1) / 2, bz = northFront - 3.2, screenW = 26, screenH = 5.4, top = 11.0, by = top - screenH / 2, frame = new THREE.MeshStandardMaterial({ color: '#0d0f14', roughness: .5, metalness: .4 });
+    addBox(screenW, screenH, 1.4, frame, bx, by, bz);
+    addPlane(screenW - 1, screenH - .7, basic(screenTex), bx, by, bz + .72);
+    addBox(screenW + 2, .7, 2.2, steel, bx, top + .35, bz, false);                                              // the cross-beam along the top (touches the roof)
+    for (const dx of [-screenW / 2 + .6, screenW / 2 - .6]) { addBox(.6, .6, northFront - fz0 - 1, steel, bx + dx, roofY - .5, fz0 + (northFront - fz0 - 1) / 2, false); addBox(.5, 1.1, .5, steel, bx + dx, top + .6, bz, false); } // the main girders, and the posts joining them to the beam
+    for (const dx of [-screenW / 2 - .8, screenW / 2 + .8]) { const brace = addBox(.3, 4.2, .3, steel, bx + dx, top - 1.6, bz, false); brace.rotation.z = dx < 0 ? .22 : -.22; } // two side braces
   }
 
   // ---- the start-line disc ----
@@ -538,7 +590,7 @@ function buildArenaBuilding(group, block, geo) {
   arenaDiscMaterial = new THREE.MeshStandardMaterial({ color: '#e0392c', metalness: .25, roughness: .35, emissive: '#b01810', emissiveIntensity: .85 });
   const disc = new THREE.Mesh(new THREE.CylinderGeometry(P.radius, P.radius, .06, 56), arenaDiscMaterial); disc.position.set(P.x, .43, P.z); group.add(disc);
   const discMark = text(512, 512, (ctx, w, h) => { ctx.clearRect(0, 0, w, h); ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 112px Arial'; if ('letterSpacing' in ctx) ctx.letterSpacing = '8px'; ctx.fillText('ENTER', w / 2, h / 2 + 4); ctx.lineWidth = 12; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.moveTo(w * .36, h * .76); ctx.lineTo(w / 2, h * .66); ctx.lineTo(w * .64, h * .76); ctx.stroke(); });
-  const mark = new THREE.Mesh(new THREE.CircleGeometry(P.radius - 1.3, 40), new THREE.MeshBasicMaterial({ map: discMark, transparent: true, depthWrite: false })); mark.rotation.x = -Math.PI / 2; mark.position.set(P.x, .47, P.z); group.add(mark);
+  const mark = new THREE.Mesh(new THREE.CircleGeometry(P.radius - 1.3, 40), new THREE.MeshBasicMaterial({ map: discMark, transparent: true, depthWrite: false })); mark.rotation.x = -Math.PI / 2; mark.position.set(P.x, .48, P.z); group.add(mark);
   const ringCount = 40;
   for (let i = 0; i < ringCount; i++) { // a chequered ring round the edge of the disc
     const a = i / ringCount * Math.PI * 2, r = P.radius - .4, tile = addBox(.95, .06, .62, new THREE.MeshStandardMaterial({ color: i % 2 ? '#f4f4f0' : '#15171e', roughness: .5 }), P.x + Math.cos(a) * r, .47, P.z + Math.sin(a) * r, false); tile.rotation.y = -a;
@@ -557,13 +609,19 @@ function buildArenaBuilding(group, block, geo) {
     const flagGeometry = new THREE.PlaneGeometry(3.4, 2.1); flagGeometry.translate(1.7, 0, 0);
     const flag = new THREE.Mesh(flagGeometry, new THREE.MeshStandardMaterial({ color: flagColours[i % 3], side: THREE.DoubleSide, roughness: .9 })); flag.castShadow = true; pivot.add(flag); arenaFlags.push(pivot);
   });
+  // the spectators' cars, parked in the bays east of the stadium
+  for (const car of geo.cars) { const model = new THREE.Group(); (VEHICLE_MODELS[car.model] || VEHICLE_MODELS.car).build(model, { body: car.colour, accent: '#dbeaf2' }); model.position.set(car.x, 0, car.z); model.rotation.y = car.angle; group.add(model); }
+  for (const [x, z] of pl.signs || []) { // 'P' signs at the car park entrances
+    worldBox(group, [.22, 4.2, .22], '#4a5058', [x, 2.1, z], { cast: false });
+    const face = addPlane(1.8, 1.8, basic(text(128, 128, (ctx, w, h) => { ctx.fillStyle = '#1b62c7'; ctx.fillRect(0, 0, w, h); ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.strokeRect(5, 5, w - 10, h - 10); ctx.fillStyle = '#fff'; ctx.font = '800 92px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('P', w / 2, h / 2 + 5); })), x - .13, 4.1, z); face.rotation.y = -Math.PI / 2; face.position.x = x - .13;
+  }
   const lampGlow = glow('#fff2c4', 1.6);
   for (const [x, z] of pl.lamps) { worldBox(group, [.28, 6, .28], '#4a5058', [x, 3, z], { cast: false }); addBox(1.5, .22, .7, lampGlow, x, 6.1, z, false); }
   pl.kiosks.forEach(k => {
     const cx = (k.x0 + k.x1) / 2, cz = (k.z0 + k.z1) / 2, w = k.x1 - k.x0, d = k.z1 - k.z0;
     rb(k, 0, 3.3, red); rb({ x0: k.x0 - .6, x1: k.x1 + .6, z0: k.z0 - .9, z1: k.z1 + .6 }, 3.3, 3.7, amber);
-    addBox(w - 1.6, 1.4, .2, new THREE.MeshStandardMaterial({ color: '#2a4a70', roughness: .1, metalness: .5, emissive: '#10304f', emissiveIntensity: .6 }), cx, 1.9, k.z1 + .05, false);
-    addPlane(w - 1, 1, basic(sign('TICKETS', '', '#15171e', '#ffffff', amber, 512, 128)), cx, 3, k.z1 + .08);
+    addBox(w - 1.6, 1.3, .2, new THREE.MeshStandardMaterial({ color: '#2a4a70', roughness: .1, metalness: .5, emissive: '#10304f', emissiveIntensity: .6 }), cx, 1.55, k.z1 + .05, false);
+    addPlane(w - 1.2, .85, basic(sign('TICKETS', '', '#15171e', '#ffffff', amber, 512, 128)), cx, 2.85, k.z1 + .08);
   });
   for (const b of pl.benches) { const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2; worldBox(group, [b.x1 - b.x0, .18, b.z1 - b.z0], '#8a5a2b', [cx, .55, cz], { cast: false }); worldBox(group, [b.x1 - b.x0, .7, .14], '#8a5a2b', [cx, 1, b.z0 + .1], { cast: false }); for (const x of [b.x0 + .3, b.x1 - .3]) worldBox(group, [.14, .5, b.z1 - b.z0 - .1], '#2a2e34', [x, .25, cz], { cast: false }); }
   const pylonTex = text(128, 640, (ctx, w, h) => { ctx.fillStyle = '#10151f'; ctx.fillRect(0, 0, w, h); ctx.strokeStyle = amber; ctx.lineWidth = 8; ctx.strokeRect(5, 5, w - 10, h - 10); ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 72px Arial'; [...'ARENA'].forEach((ch, i) => ctx.fillText(ch, w / 2, 80 + i * 100)); });
