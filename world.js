@@ -30,6 +30,7 @@
  *   W7  The heads-up display (driver name, money, speed)
  *
  * The dealership (its showroom, its shop screen, and what the player owns) is in dealership.js.
+ * The arena (the building you drive into, the Host / Join / Leaderboard screen, bets, and the 1v1 arenas themselves) is in arena.js.
  */
 
 // ============================================================================
@@ -53,7 +54,7 @@ const WORLD = Object.freeze({
 
   // Blocks (plots of land). `soon` marks a placeholder for a future feature. `height` is the building's height.
   blocks: [
-    { id: 'arena', label: 'ARENA', soon: true, x: 0, z: 0, w: 180, d: 98, height: 14, color: '#c24d4d', roof: '#7e2f2f' },
+    { id: 'arena', label: 'ARENA', x: 0, z: 0, w: 180, d: 98, height: 14, color: '#2b2f3a', roof: '#15171e' },
     { id: 'gems', label: 'HIDDEN GEMS', soon: true, x: 206, z: 0, w: 177, d: 98, height: 9, color: '#b8844f', roof: '#6f4a2a' },
     { id: 'repair', label: 'REPAIR FLOW', soon: true, x: 0, z: 124, w: 139, d: 98, height: 8, color: '#6384a3', roof: '#3b4d5f' },
     { id: 'parking', label: 'PARKING', type: 'lot', x: 165, z: 124, w: 144, d: 98 },
@@ -65,7 +66,6 @@ const WORLD = Object.freeze({
   // Entries / exits (the diamonds on the sketch). face = which side of the block (N, E, S, W);
   // t = how far along that side, from 0 (the north or west end) to 1 (the south or east end).
   gates: [
-    { block: 'arena', face: 'S', t: .70 }, { block: 'arena', face: 'E', t: .73 },
     { block: 'gems', face: 'W', t: .78 }, { block: 'gems', face: 'E', t: .78 },
     { block: 'repair', face: 'E', t: .46 },
     { block: 'parking', face: 'W', t: .5 }, { block: 'parking', face: 'E', t: .5 },
@@ -102,6 +102,37 @@ const WORLD = Object.freeze({
       front: { x: 392, z0: 142, count: 4, dz: 6.5, angle: -Math.PI / 2 },
       field: { x0: 350, z0: 138, cols: 4, rows: 2, dx: 8, dz: 11, angle: 0 },
     },
+    exitDistance: 14,
+  },
+
+
+  // The arena: a stadium on an open plaza, in the north-west corner. Like the dealership, you drive in and a menu opens.
+  //   hall       the stadium walls (open to the sky; seating, canopy roofs and a scoreboard are drawn inside)
+  //   gate       the big opening in the hall's south wall (x = its centre line)
+  //   towers     the two towers either side of the gate
+  //   stands     the seating blocks you cannot drive through (north: depth; west / east: depth and the z range they cover)
+  //   platform   the red start-line disc inside: drive onto it and the Host / Join / Leaderboard screen opens
+  //   plaza      things standing on the plaza: flagpoles (a row), lamp posts, ticket kiosks, benches, sign pylons, floodlight masts
+  //   gardens    grass beds with trees (kerbed, so cars stop at them)
+  //   border     the low kerb wall round the plot; `gaps` are the openings (W/S/N/E side: [from, to] along that side)
+  //   exitDistance = how far in front of the gate you reappear after leaving (pointing away from the building)
+  arena: {
+    block: 'arena',
+    hall: { x0: 40, x1: 140, z0: 8, z1: 62, height: 13 },
+    gate: { x: 90, width: 16, height: 8.5 },
+    towers: { width: 8, depth: 3, height: 19 },
+    stands: { north: 12, west: { depth: 10, z0: 21, z1: 46 }, east: { depth: 10, z0: 21, z1: 46 } },
+    platform: { x: 90, z: 40, radius: 5, enterRadius: 4 },
+    plaza: {
+      flagpoles: { z: 70, xs: [48, 56, 64, 116, 124, 132] },
+      lamps: [[26, 72], [154, 72], [60, 88], [120, 88], [35, 50], [145, 50]],
+      kiosks: [{ x0: 44, x1: 50, z0: 80, z1: 84 }, { x0: 130, x1: 136, z0: 80, z1: 84 }],
+      benches: [{ x0: 38, x1: 42, z0: 72, z1: 73.2 }, { x0: 138, x1: 142, z0: 72, z1: 73.2 }, { x0: 56, x1: 60, z0: 80, z1: 81.2 }, { x0: 120, x1: 124, z0: 80, z1: 81.2 }],
+      pylons: [{ x: 67, z: 89 }, { x: 113, z: 89 }],
+      masts: [[36, 7], [144, 7], [36, 66], [144, 66]],
+    },
+    gardens: [{ x0: 8, x1: 32, z0: 12, z1: 30 }, { x0: 8, x1: 32, z0: 38, z1: 58 }, { x0: 148, x1: 172, z0: 12, z1: 30 }, { x0: 148, x1: 172, z0: 38, z1: 58 }],
+    border: { thickness: 1.2, height: .5, gaps: { S: [[68, 112]], E: [[64, 96]] } },
     exitDistance: 14,
   },
 
@@ -199,6 +230,50 @@ function dealershipExitPose(world = WORLD) { // out in front of the doorway, nos
   const g = dealershipGeometry(world);
   return { x: g.door.x - world.dealership.exitDistance, z: world.dealership.door.z, angle: -Math.PI / 2 };
 }
+
+// Everything about the arena's layout that the game needs: the stadium walls, the gate towers, the stands, the plaza furniture and every solid
+// thing on the plot as collision boxes.
+const ARENA_WALL = 1; // wall thickness
+function arenaGeometry(world = WORLD) {
+  const cfg = world.arena; if (!cfg) return null;
+  const block = blockById(cfg.block, world); if (!block) return null;
+  const forecourt = buildingRect(block, world), H = cfg.hall, T = ARENA_WALL, gate = cfg.gate, half = gate.width / 2, tw = cfg.towers, st = cfg.stands, pl = cfg.plaza;
+  const gateSpan = { x0: gate.x - half, x1: gate.x + half };
+  const walls = [
+    { x0: H.x0, x1: H.x1, z0: H.z0, z1: H.z0 + T },                    // north
+    { x0: H.x0, x1: H.x0 + T, z0: H.z0, z1: H.z1 },                    // west
+    { x0: H.x1 - T, x1: H.x1, z0: H.z0, z1: H.z1 },                    // east
+    { x0: H.x0, x1: gateSpan.x0, z0: H.z1 - T, z1: H.z1 },             // south, west of the gate
+    { x0: gateSpan.x1, x1: H.x1, z0: H.z1 - T, z1: H.z1 },             // south, east of the gate
+  ];
+  const towers = [{ x0: gateSpan.x0 - tw.width, x1: gateSpan.x0, z0: H.z1 - 4, z1: H.z1 + tw.depth }, { x0: gateSpan.x1, x1: gateSpan.x1 + tw.width, z0: H.z1 - 4, z1: H.z1 + tw.depth }];
+  const stands = [
+    { side: 'N', x0: H.x0 + T, x1: H.x1 - T, z0: H.z0 + T, z1: H.z0 + T + st.north },
+    { side: 'W', x0: H.x0 + T, x1: H.x0 + T + st.west.depth, z0: st.west.z0, z1: st.west.z1 },
+    { side: 'E', x0: H.x1 - T - st.east.depth, x1: H.x1 - T, z0: st.east.z0, z1: st.east.z1 },
+  ];
+  const small = (x, z, r) => ({ x0: x - r, x1: x + r, z0: z - r, z1: z + r });
+  const plaza = [
+    ...pl.flagpoles.xs.map(x => small(x, pl.flagpoles.z, .45)), ...pl.lamps.map(([x, z]) => small(x, z, .5)), ...pl.kiosks, ...pl.benches,
+    ...pl.pylons.map(p => small(p.x, p.z, 1.2)), ...pl.masts.map(([x, z]) => small(x, z, .9)),
+  ];
+  const gaps = cfg.border.gaps || {}, bt = cfg.border.thickness, borders = [], seg = (x0, x1, z0, z1) => borders.push({ x0, x1, z0, z1 });
+  for (const [a, b] of spanCuts(forecourt.z0, forecourt.z1, gaps.W)) seg(forecourt.x0, forecourt.x0 + bt, a, b);
+  for (const [a, b] of spanCuts(forecourt.z0, forecourt.z1, gaps.E)) seg(forecourt.x1 - bt, forecourt.x1, a, b);
+  for (const [a, b] of spanCuts(forecourt.x0 + bt, forecourt.x1 - bt, gaps.N)) seg(a, b, forecourt.z0, forecourt.z0 + bt);
+  for (const [a, b] of spanCuts(forecourt.x0 + bt, forecourt.x1 - bt, gaps.S)) seg(a, b, forecourt.z1 - bt, forecourt.z1);
+  const solids = [
+    ...walls.map(box => ({ ...box, kind: 'building' })), ...towers.map(box => ({ ...box, kind: 'building' })), ...stands.map(box => ({ ...box, kind: 'building' })),
+    ...plaza.map(box => ({ ...box, kind: 'plaza' })), ...cfg.gardens.map(box => ({ ...box, kind: 'garden' })), ...borders.map(box => ({ ...box, kind: 'arena-border' })),
+  ];
+  return { forecourt, block, hall: H, gate: { ...gate, ...gateSpan, z: H.z1 }, platform: cfg.platform, walls, towers, stands, plaza, gardens: cfg.gardens, borders, solids, config: cfg };
+}
+function onArenaPlatform(car, world = WORLD) { // true while a car is on the red start-line disc (this is what opens the arena screen)
+  const p = world.arena?.platform; return !!p && Math.hypot(car.x - p.x, car.z - p.z) <= p.enterRadius;
+}
+function arenaExitPose(world = WORLD) { // out in front of the gate, nose pointing away from the stadium (south)
+  const cfg = world.arena; return { x: cfg.gate.x, z: cfg.hall.z1 + cfg.exitDistance, angle: 0 };
+}
 // Every parking bay: its rectangle, which way a car sits (angle 0 = nose south, PI = nose north) and its row/column.
 function lotBays(world = WORLD) {
   const lot = world.lot, block = blockById(lot.block, world), bays = [];
@@ -240,7 +315,7 @@ function worldObstacleList(world = WORLD) {
   const boxes = [], W = world.width, D = world.depth, thick = world.lot.wallThickness;
   for (const block of world.blocks) {
     if (block.type === 'lot') continue;
-    const dealer = world.dealership?.block === block.id ? dealershipGeometry(world) : null;   // the dealership is a small building on an open forecourt
+    const dealer = world.dealership?.block === block.id ? dealershipGeometry(world) : world.arena?.block === block.id ? arenaGeometry(world) : null;   // the dealership and the arena are buildings on open plots
     if (dealer) for (const solid of dealer.solids) boxes.push({ kind: 'building', ...solid, id: block.id });
     else boxes.push({ ...buildingRect(block, world), kind: 'building', id: block.id });
   }
@@ -342,6 +417,37 @@ function worldProblems(world = WORLD) {
     });
     for (const [side, spans] of Object.entries(world.dealership.border.gaps || {})) for (const [a, b] of spans) if (b - a < 14) problems.push(`the ${side} border opening is narrower than 14 (a tank needs room)`);
   }
+
+  const arena = arenaGeometry(world);
+  if (world.arena && !arena) problems.push('the arena needs a block');
+  if (arena) {
+    const obstacles = worldObstacleList(world), f = arena.forecourt, p = arena.platform, H = arena.hall, g = arena.gate, rectFor = o => ({ x0: o.x0, x1: o.x1, z0: o.z0, z1: o.z1 });
+    const inForecourt = r => r.x0 >= f.x0 - 1e-6 && r.x1 <= f.x1 + 1e-6 && r.z0 >= f.z0 - 1e-6 && r.z1 <= f.z1 + 1e-6;
+    for (const solid of arena.solids) if (!inForecourt(solid)) problems.push(`something in the arena plot (${solid.kind}) sticks out of the plot`);
+    for (const [name, list] of [['stands', arena.stands], ['towers', arena.towers], ['plaza things', arena.plaza], ['garden beds', arena.gardens]]) {
+      list.forEach((a, i) => { for (const b of arena.solids) if (b !== a && !arena.solids.some(s => s.x0 === a.x0 && s.z0 === a.z0 && s === b) && overlap(rectFor(a), rectFor(b)) && b.kind !== 'building') problems.push(`the arena's ${name} #${i + 1} overlap something`); });
+    }
+    if (g.width < 14) problems.push('the arena gate is narrower than 14 (a tank needs room)');
+    if (g.x0 < H.x0 + 8 || g.x1 > H.x1 - 8) problems.push('the arena gate does not fit in the south wall');
+    if (p.x - p.enterRadius < H.x0 + 12 || p.x + p.enterRadius > H.x1 - 12 || p.z - p.enterRadius < H.z0 + 14 || p.z + p.enterRadius > H.z1 - 6) problems.push('the arena start-line disc does not fit on the stadium floor');
+    if (arena.solids.some(box => box.kind === 'building' && overlap(rectFor(box), { x0: p.x - p.enterRadius, x1: p.x + p.enterRadius, z0: p.z - p.enterRadius, z1: p.z + p.enterRadius }))) problems.push('something stands on the arena start-line disc');
+    const out = arenaExitPose(world);
+    if (carOverlapsWorld(out, obstacles)) problems.push('the spot where the player reappears outside the arena gate is blocked');
+    if (!(out.x >= f.x0 && out.x <= f.x1 && out.z >= f.z0 && out.z <= f.z1)) problems.push('the arena exit spot is not on the plaza');
+    if (onArenaPlatform(out, world)) problems.push('the arena exit spot would open the arena screen straight away');
+    if (out.z < H.z1 + 11) problems.push('the arena exit spot must be well outside the gate (the camera needs room)');
+    for (const [side, spans] of Object.entries(world.arena.border.gaps || {})) for (const [a, b] of spans) if (b - a < 14) problems.push(`the arena ${side} border opening is narrower than 14 (a tank needs room)`);
+    // can a tank (the biggest vehicle) get from every opening in the border to the start-line disc? A flood fill over the plot, in 2-unit steps.
+    const tankReach = 3.1, free = (x, z) => !obstacles.some(b => Math.hypot(x - worldClamp(x, b.x0, b.x1), z - worldClamp(z, b.z0, b.z1)) < tankReach);
+    const key = (i, j) => i + ',' + j, step = 2, seen = new Set(), queue = [], gap = world.arena.border.gaps || {};
+    const starts = [...(gap.S || []).map(([a, b]) => [(a + b) / 2, f.z1 - 3]), ...(gap.E || []).map(([a, b]) => [f.x1 - 3, (a + b) / 2]), ...(gap.W || []).map(([a, b]) => [f.x0 + 3, (a + b) / 2]), ...(gap.N || []).map(([a, b]) => [(a + b) / 2, f.z0 + 3])];
+    if (!starts.length) problems.push('the arena plot has no opening in its border');
+    for (const [x, z] of starts) { if (!free(x, z)) { problems.push(`a tank cannot get in at the arena opening near x=${Math.round(x)}, z=${Math.round(z)}`); continue; } queue.push([Math.round(x / step), Math.round(z / step)]); seen.add(key(Math.round(x / step), Math.round(z / step))); }
+    const firstOpening = queue.length;
+    while (queue.length) { const [i, j] = queue.shift(); for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ni = i + di, nj = j + dj, x = ni * step, z = nj * step; if (seen.has(key(ni, nj)) || x < f.x0 || x > f.x1 || z < f.z0 || z > f.z1 || !free(x, z)) continue; seen.add(key(ni, nj)); queue.push([ni, nj]); } }
+    if (firstOpening && !seen.has(key(Math.round(p.x / step), Math.round(p.z / step)))) problems.push('a tank cannot drive from the plot\'s openings to the arena start-line disc');
+    for (const [x, z] of starts) if (!seen.has(key(Math.round(x / step), Math.round(z / step)))) problems.push(`the arena opening near x=${Math.round(x)}, z=${Math.round(z)} is cut off`);
+  }
   const parked = worldParkedCars(world);
   if (parked.length < lot.parked.count) problems.push(`only ${parked.length} of ${lot.parked.count} parked cars fit`);
   const W = lot.wallThickness;
@@ -370,10 +476,11 @@ function paintWorldGround(canvas, world = WORLD, ppu = world.texturePixelsPerUni
 
   for (const block of world.blocks) {                                   // plots: pavement all round, a darker pad under the building
     if (block.type === 'lot') { fill(block.x, block.z, block.w, block.d, C.lot); continue; }
-    fill(block.x, block.z, block.w, block.d, C.sidewalk); if (block.id === world.dealership?.block) continue;   // (the dealership forecourt is painted by dealership.js, just below)
+    fill(block.x, block.z, block.w, block.d, C.sidewalk); if (block.id === world.dealership?.block || block.id === world.arena?.block) continue;   // (the dealership forecourt is painted by dealership.js and the arena plaza by arena.js, just below)
     const r = buildingRect(block, world); fill(r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0, C.pad);
   }
   if (world.dealership && typeof paintDealershipGround === 'function') paintDealershipGround(ctx, X, Z, S, world);
+  if (world.arena && typeof paintArenaGround === 'function') paintArenaGround(ctx, X, Z, S, world);
   for (const road of world.roads) fill(road.x, road.z, road.w, road.d, C.asphalt);
 
   const horizontal = world.roads.filter(r => r.w > r.d), vertical = world.roads.filter(r => r.d >= r.w), eps = .01;
@@ -473,6 +580,7 @@ function buildWorldScene() {
   for (const block of WORLD.blocks) {
     if (block.type === 'lot') continue;
     if (block.id === WORLD.dealership?.block && typeof buildDealershipBuilding === 'function') { buildDealershipBuilding(worldGroup, block, dealershipGeometry()); continue; } // dealership.js
+    if (block.id === WORLD.arena?.block && typeof buildArenaBuilding === 'function') { buildArenaBuilding(worldGroup, block, arenaGeometry()); continue; } // arena.js
     const r = buildingRect(block), w = r.x1 - r.x0, d = r.z1 - r.z0, cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, h = block.height;
     worldBox(worldGroup, [w, h, d], block.color, [cx, h / 2, cz]);
     worldBox(worldGroup, [w + 1.2, 1.2, d + 1.2], block.roof, [cx, h + .6, cz]);
@@ -512,7 +620,7 @@ function buildWorldScene() {
 // W6 · THE OPEN-WORLD MODE
 // ============================================================================
 // worldMode (declared in game.js) is true while the player is in the open world. The player's car is state.cars.p1.
-let worldMoney = 0, worldHudWired = false, showroomLock = false; // showroomLock: the car is still in the showroom after leaving the shop
+let worldMoney = 0, worldHudWired = false, showroomLock = false, arenaLock = false; // showroomLock / arenaLock: the car is still on the gold platform / start-line disc after leaving the screen
 const worldEl = id => document.querySelector('#' + id);
 
 // The world is much bigger than the arena, so the fog, the camera range and the shadows are widened for it.
@@ -527,16 +635,16 @@ function followSun(car) { // the sun (and its shadows) travel with the player
   sun.position.set(car.x + 24, 35, car.z + 18); sun.target.position.set(car.x, 0, car.z); sun.target.updateMatrixWorld();
 }
 
-function enterWorld() {
+function enterWorld(pose = null) { // pose: where to put the player's car (default: the parking bay); the arena passes its gate
   buildWorldScene(); wireWorldHud();
   worldMode = true; role = null; releaseControls();
   for (const screen of [ui.licenceScreen, ui.menu, ui.join, ui.leaderboardScreen]) screen?.classList.add('hidden');
   ui.game.classList.remove('hidden'); ui.game.classList.add('world-mode');
   arenaGroup.visible = false; worldGroup.visible = true; if (carModels.p2) carModels.p2.visible = false;
   setWorldSceneSettings(true);
-  state = createRoundState('waiting'); showroomLock = false;
+  state = createRoundState('waiting'); showroomLock = false; arenaLock = false;
   if (typeof garageBegin === 'function') garageBegin();   // dealership.js: load what the player owns and their money
-  placePlayerCar(worldSpawn());
+  placePlayerCar(pose || worldSpawn());
   renderWorldHud(); fitRenderer();
 }
 // Puts the player's car at a pose: the vehicle they have equipped (the basic car if there is no garage), in their paint.
@@ -567,7 +675,7 @@ function startPlaying() {
 
 // Runs every frame while in the world: drive, collide with the map, follow with the camera, draw.
 function worldFrame(dt) {
-  if (typeof dealershipOpen === 'function' && dealershipOpen()) return; // the shop is open: the world waits (and is not drawn)
+  if ((typeof dealershipOpen === 'function' && dealershipOpen()) || (typeof arenaHubOpen === 'function' && arenaHubOpen())) return; // a full-screen menu is open: the world waits (and is not drawn)
   const car = state.cars.p1;
   const input = localInput(); input.boost = false; input.jump = false; // special abilities come later, from the repair flow
   drive(car, input, dt, Date.now());
@@ -576,9 +684,12 @@ function worldFrame(dt) {
   const model = carModels.p1; model.position.set(car.x, 0, car.z); model.rotation.y = car.angle;
   followLocalCar(dt); followSun(car); updateWorldHud(car);
   if (typeof animateDealership === 'function') animateDealership(dt);
+  if (typeof animateArena === 'function') animateArena(dt);
   renderer.render(scene, camera);
   if (!onShopPlatform(car)) showroomLock = false;                      // driving onto the gold platform opens the shop
   else if (!showroomLock && typeof openDealership === 'function' && !(typeof licenceOverlayOpen === 'function' && licenceOverlayOpen())) { showroomLock = true; openDealership(); }
+  if (!onArenaPlatform(car)) arenaLock = false;                        // driving onto the arena's start-line disc opens the Host / Join / Leaderboard screen
+  else if (!arenaLock && typeof openArenaHub === 'function' && !(typeof licenceOverlayOpen === 'function' && licenceOverlayOpen())) { arenaLock = true; openArenaHub(); }
 }
 
 // ============================================================================
