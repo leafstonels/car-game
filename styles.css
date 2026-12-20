@@ -341,3 +341,67 @@ button,input { font:inherit; } button { touch-action:manipulation; }
   .ah-row .ah-go { width:auto; }
 }
 @media (prefers-reduced-motion:reduce) { .arena-hub, .ah-gate, .ah-gate::before, .ah-tile, .ah-bet-panel, .ah-go { transition-duration:.01s !important; } .ah-stage.swap .ah-view { animation:none; } }
+
+/* ===================== Repair flow ===================== */
+/* The upgrade screen opens full-screen on top of the game: menus on the left, the car on its lift on the right. Colours come from the garage itself:
+   the lift's blue (--ac), the lift arms' yellow (--yel, only for money and prices) and the tool carts' red (--red, for "can't"). repair.js drives it. */
+.repair { --ac:#3f86ff; --ac-soft:rgba(63,134,255,.18); --yel:#ffc21a; --red:#ef4a3c; --ink:#0a0d12; --good:#5be37d; position:fixed; inset:0; z-index:60; overflow:hidden; color:#eef1f6; font-family:"Instrument Sans",Arial,Helvetica,sans-serif; user-select:none; -webkit-user-select:none; opacity:0; transition:opacity .3s ease;
+  background:radial-gradient(55% 65% at 70% 58%, rgba(63,134,255,.22), transparent 72%), linear-gradient(#141922, #07090c); }
+.repair.is-open { opacity:1; }
+.repair::before { content:""; position:absolute; inset:0 0 38% 0; opacity:.55; pointer-events:none; -webkit-mask-image:linear-gradient(#000 20%, transparent 100%); mask-image:linear-gradient(#000 20%, transparent 100%);
+  background:repeating-linear-gradient(0deg, rgba(0,0,0,.42) 0 2px, transparent 2px 24px), repeating-linear-gradient(90deg, rgba(0,0,0,.3) 0 2px, transparent 2px 62px), linear-gradient(rgba(150,160,175,.16), rgba(150,160,175,.04)); }
+:where(.repair button) { font:inherit; color:inherit; cursor:pointer; }
+.repair button:focus-visible { outline:3px solid #fff; outline-offset:2px; }
+#rp-canvas { position:absolute; inset:0; z-index:1; width:100%; height:100%; cursor:grab; touch-action:pan-y; }
+#rp-canvas.grabbing { cursor:grabbing; }
+.rp-menu { position:absolute; z-index:3; left:0; top:0; bottom:0; width:clamp(340px, 33vw, 470px); display:flex; flex-direction:column; padding:clamp(14px,2.6vh,26px) clamp(16px,2vw,26px) clamp(12px,2vh,20px) clamp(16px,2.4vw,34px); overflow:hidden;
+  background:linear-gradient(90deg, rgba(8,10,14,.97) 0%, rgba(10,13,18,.93) 80%, rgba(10,13,18,.84) 100%); }
+.rp-menu::after { content:""; position:absolute; top:0; bottom:0; right:0; width:9px; background:repeating-linear-gradient(-45deg, var(--yel) 0 11px, #101216 11px 22px); }   /* the hazard-stripe edge of the panel */
+.rp-menu.nope { animation:rp-nope .35s ease; }
+@keyframes rp-nope { 20%, 60% { transform:translateX(-7px); } 40%, 80% { transform:translateX(7px); } }
+.rp-leave { padding:4px 0; border:0; background:none; font-size:.92rem; font-weight:600; opacity:.7; transition:opacity .2s, transform .2s; text-align:left; }
+.rp-leave:hover { opacity:1; transform:translateX(-3px); }
+.rp-brand { margin:6px 0 10px; font-family:Anton,Impact,"Arial Narrow",sans-serif; font-weight:400; font-size:clamp(2.1rem,4.6vh,3rem); line-height:1; letter-spacing:.05em; }
+.rp-carbar { display:grid; grid-template-columns:auto 1fr auto auto; align-items:center; gap:8px; padding:9px 12px; border:1px solid rgba(255,255,255,.14); border-radius:10px; background:rgba(255,255,255,.04); }
+.rp-carbtn { width:30px; height:34px; border:0; border-radius:6px; background:rgba(255,255,255,.08); font-size:1.3rem; line-height:1; transition:background .2s; }
+.rp-carbtn:hover { background:var(--ac); }
+.rp-carname { min-width:0; } .rp-carname strong { display:block; font-family:Anton,Impact,sans-serif; font-weight:400; font-size:1.2rem; letter-spacing:.06em; } .rp-carname small { display:block; font-size:.72rem; font-weight:600; opacity:.55; letter-spacing:.04em; }
+.rp-balance { text-align:right; padding-left:10px; } .rp-balance small { display:block; font-size:.66rem; font-weight:600; opacity:.55; } .rp-balance strong { font-family:Anton,Impact,sans-serif; font-weight:400; font-size:1.25rem; letter-spacing:.04em; color:var(--yel); font-variant-numeric:tabular-nums; }
+.rp-menuhead { display:flex; align-items:center; gap:10px; margin:clamp(10px,2vh,18px) 0 8px; }
+.rp-backrow { width:30px; height:30px; border:1px solid rgba(255,255,255,.25); border-radius:50%; background:none; font-size:1.2rem; line-height:1; transition:background .2s; } .rp-backrow:hover { background:rgba(255,255,255,.14); }
+.rp-crumb { margin:0; font-family:Anton,Impact,sans-serif; font-weight:400; font-size:1.25rem; letter-spacing:.08em; }
+.rp-list { flex:1 1 auto; min-height:0; margin:0; padding:0; list-style:none; overflow-y:auto; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.25) transparent; }
+.rp-row { position:relative; display:flex; align-items:center; gap:12px; min-height:48px; margin:0 0 3px; padding:6px 14px 6px 16px; border-left:5px solid transparent; background:rgba(255,255,255,.06); cursor:pointer; transition:background .12s, color .12s, border-color .12s; }
+.rp-row.hi { background:#eef1f6; color:var(--ink); border-left-color:var(--ac); }
+.rp-row.hi .rp-tick { color:#1b4fc4; } .rp-row.hi .rp-lock { color:#5b6270; } .rp-row.hi .rp-free { color:#3a404c; } .rp-row.hi .rp-pips i { background:rgba(10,13,18,.22); } .rp-row.hi .rp-pips i.on { background:var(--ac); } .rp-row.hi .rp-label small { color:#4b5260; }
+.rp-row.st-locked { opacity:.6; } .rp-row.st-locked.hi { opacity:1; }
+.rp-label { flex:1; min-width:0; font-family:Anton,Impact,"Arial Narrow",sans-serif; font-size:1.12rem; letter-spacing:.06em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.rp-label small { display:block; margin-top:1px; font-family:"Instrument Sans",Arial,sans-serif; font-size:.7rem; font-weight:700; letter-spacing:.09em; color:#9aa3b2; }
+.rp-dot { flex:none; width:22px; height:22px; border-radius:50%; background:var(--c); box-shadow:inset 0 0 0 1px rgba(255,255,255,.35), 0 0 0 2px rgba(10,13,18,.5); }
+.rp-pips { display:flex; gap:4px; } .rp-pips i { width:9px; height:15px; border-radius:2px; background:rgba(255,255,255,.2); } .rp-pips i.on { background:var(--ac); }
+.rp-chev { font-size:1.4rem; line-height:1; opacity:.6; }
+.rp-price { padding:5px 11px; border-radius:6px; background:var(--yel); color:#1b1500; font-family:Anton,Impact,sans-serif; font-size:.98rem; letter-spacing:.05em; font-variant-numeric:tabular-nums; }
+.rp-tick, .rp-lock, .rp-free { font-size:.72rem; font-weight:800; letter-spacing:.1em; } .rp-tick { color:#8fb5ff; } .rp-lock { color:#8a92a1; } .rp-free { color:#aab2c0; }
+.rp-row.bought { animation:rp-bought .6s ease; }
+@keyframes rp-bought { 0% { box-shadow:0 0 0 0 rgba(63,134,255,.7); } 100% { box-shadow:0 0 0 18px rgba(63,134,255,0); } }
+.rp-stats { flex:none; display:grid; gap:9px; margin-top:12px; padding:12px 2px 2px; border-top:1px solid rgba(255,255,255,.14); }
+.rp-stat-top { display:flex; justify-content:space-between; gap:10px; font-size:.7rem; font-weight:700; letter-spacing:.09em; color:#aab2c0; } .rp-stat-top b { font-weight:700; letter-spacing:.03em; color:#eef1f6; text-align:right; font-variant-numeric:tabular-nums; }
+.rp-bar { position:relative; height:7px; margin-top:4px; background:rgba(255,255,255,.12); border-radius:2px; overflow:hidden; } .rp-bar i { position:absolute; left:0; top:0; bottom:0; background:var(--ac); transition:width .25s ease; } .rp-bar i.gain { background:var(--good); } .rp-bar i.loss { background:var(--red); }
+.rp-note { flex:none; min-height:2.5em; margin:10px 0 0; font-size:.82rem; font-weight:500; line-height:1.35; color:#cfd6e2; } .rp-note.warn { color:#ffd0a6; }
+.rp-keys { flex:none; margin:6px 0 0; font-size:.7rem; font-weight:600; letter-spacing:.03em; color:#7d8696; } .rp-keys kbd { display:inline-block; min-width:1.5em; margin-right:2px; padding:1px 5px; border:1px solid rgba(255,255,255,.28); border-radius:4px; font:inherit; font-size:.68rem; text-align:center; color:#cfd6e2; }
+.rp-tag { position:absolute; z-index:2; right:clamp(18px,4vw,64px); bottom:clamp(20px,6vh,64px); max-width:min(46vw, 560px); text-align:right; pointer-events:none; text-shadow:0 2px 24px rgba(0,0,0,.6); }
+.rp-tag b { display:block; font-family:Anton,Impact,"Arial Narrow",sans-serif; font-weight:400; font-size:clamp(2rem,6.2vh,4.4rem); line-height:.98; letter-spacing:.03em; background:linear-gradient(180deg, #fff 10%, #8fb5ff 110%); -webkit-background-clip:text; background-clip:text; color:transparent; }
+.rp-tag span { display:inline-block; margin-top:8px; font-family:Anton,Impact,sans-serif; font-size:clamp(1.1rem,2.6vh,1.6rem); letter-spacing:.07em; color:var(--yel); } .rp-tag em { display:block; margin-top:6px; font-style:normal; font-size:.9rem; font-weight:500; color:#cfd6e2; }
+@media (max-width:760px) {
+  .rp-menu { top:auto; width:100%; height:57vh; padding:12px 14px 10px; } .rp-menu::after { top:0; bottom:auto; left:0; right:0; width:auto; height:7px; }
+  .rp-brand { font-size:1.7rem; margin:2px 0 6px; } .rp-carbar { padding:6px 8px; } .rp-menuhead { margin:8px 0 6px; } .rp-row { min-height:42px; } .rp-keys { display:none; } .rp-note { min-height:2.2em; margin-top:6px; font-size:.76rem; } .rp-stats { gap:6px; margin-top:8px; padding-top:8px; }
+  .rp-tag { right:14px; top:10px; bottom:auto; max-width:60vw; } .rp-tag b { font-size:1.7rem; } .rp-tag em { display:none; }
+}
+@media (max-height:640px) and (min-width:761px) { .rp-brand { font-size:1.8rem; margin:2px 0 6px; } .rp-row { min-height:40px; } .rp-stats { gap:5px; } .rp-keys { display:none; } }
+@media (prefers-reduced-motion:reduce) { .repair, .rp-row, .rp-bar i { transition-duration:.01s !important; } .rp-menu.nope, .rp-row.bought { animation:none; } }
+
+/* the nitro / jump chips while driving in the open world */
+.world-abilities { display:none; }
+.game-panel.world-mode .world-abilities { position:absolute; left:16px; bottom:56px; z-index:2; display:flex; flex-direction:column; align-items:flex-start; gap:6px; pointer-events:none; }
+.wa { padding:5px 12px; border:2px solid var(--ink); border-radius:99px; background:rgba(16,21,31,.84); color:#9aa3b2; font-size:.68rem; font-weight:800; letter-spacing:.12em; box-shadow:2px 2px 0 var(--ink); font-variant-numeric:tabular-nums; } .wa.ready { color:#fff; border-color:#3f86ff; } .wa.active { background:#3f86ff; color:#fff; }
+@media(max-width:620px) { .game-panel.world-mode .world-abilities { left:10px; bottom:12px; } }
