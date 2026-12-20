@@ -187,6 +187,7 @@
           <button id="world-driver" class="world-driver" type="button" aria-label="Show my driver licence"><span id="world-driver-photo" class="world-driver-photo"></span><span id="world-driver-name" class="world-driver-name">DRIVER</span></button>
           <div id="world-money" class="world-money" aria-label="Money"><span class="world-money-sign">$</span><strong id="money">0</strong></div>
           <p id="world-hint" class="world-hint">W A S D · DRIVE</p>
+          <div id="world-abilities" class="world-abilities"><span id="wa-boost" class="wa hidden"></span><span id="wa-jump" class="wa hidden"></span></div>
           <div class="speed-hud"><small>SPEED</small><strong id="speed">0</strong><span>KM/H</span></div>
           <div class="hud-rings">
             <div id="cooldown" class="cooldown hidden" data-name="FIRE" role="img" aria-label="Weapon cooldown"><span id="cooldown-label">READY</span></div>
@@ -299,6 +300,27 @@
           </section>
         </main>
       </div>
+      <div id="repair" class="repair hidden" role="dialog" aria-modal="true" aria-label="Repair Flow">
+        <canvas id="rp-canvas" aria-label="3D view of your car on the lift. Drag to turn the camera."></canvas>
+        <aside id="rp-menu" class="rp-menu">
+          <header class="rp-head">
+            <button id="rp-leave" class="rp-leave" type="button">&lsaquo; Back to the street</button>
+            <h2 class="rp-brand">REPAIR FLOW</h2>
+            <div class="rp-carbar">
+              <button id="rp-prev" class="rp-carbtn" type="button" aria-label="Previous car">&lsaquo;</button>
+              <div class="rp-carname"><strong id="rp-car-title">RUMBLE</strong><small id="rp-car-name">RUMBLE CAR</small></div>
+              <button id="rp-next" class="rp-carbtn" type="button" aria-label="Next car">&rsaquo;</button>
+              <div class="rp-balance"><small>Balance</small><strong id="rp-money">$0</strong></div>
+            </div>
+          </header>
+          <div class="rp-menuhead"><button id="rp-back" class="rp-backrow" type="button" aria-label="Back">&lsaquo;</button><h3 id="rp-crumb" class="rp-crumb">Upgrades</h3></div>
+          <ul id="rp-list" class="rp-list" role="listbox" aria-label="Upgrades"></ul>
+          <div id="rp-stats" class="rp-stats" aria-live="polite"></div>
+          <p id="rp-note" class="rp-note" aria-live="polite"></p>
+          <p class="rp-keys"><kbd>&uarr;</kbd><kbd>&darr;</kbd> choose &nbsp; <kbd>Enter</kbd> select &nbsp; <kbd>Esc</kbd> back &nbsp; <kbd>Q</kbd><kbd>E</kbd> car</p>
+        </aside>
+        <div id="rp-tag" class="rp-tag" aria-hidden="true"></div>
+      </div>
       <div id="dealership" class="dealership hidden" role="dialog" aria-modal="true" aria-label="Dealership">
         <div class="dl-name" id="dl-name" aria-hidden="true">RUMBLE</div>
         <canvas id="dl-canvas" aria-label="3D car. Drag to turn it."></canvas>
@@ -330,6 +352,7 @@
     <script src="vehicles.js"></script>
     <script src="world.js"></script>
     <script src="dealership.js"></script>
+    <script src="repair.js"></script>
     <script src="arena.js"></script>
     <script src="licence.js"></script>
     <script src="game.js"></script>
