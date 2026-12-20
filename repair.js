@@ -430,11 +430,12 @@ function paintRepairGround(ctx, X, Z, S, world) {
   for (let z = lane.z0 + .4; z < lane.z1 - .4; z += 2) rect(H.x1 + 1, z, H.x1 + 1.4, z + 1, '#f4f4f0');                                    // a dashed stop line in front of the bays
   ctx.strokeStyle = '#ff8a1f'; ctx.lineWidth = S(.6); ctx.lineJoin = 'miter';
   for (let x = f.x1 - 14; x > H.x1 + 6; x -= 6) { ctx.beginPath(); ctx.moveTo(X(x + 2.2), Z(laneMid - 4)); ctx.lineTo(X(x - 1.2), Z(laneMid)); ctx.lineTo(X(x + 2.2), Z(laneMid + 4)); ctx.stroke(); }
-  const dx = f.x1 - 7, size = S(4.6);                                                                                                       // the entry / exit diamond
-  ctx.save(); ctx.translate(X(dx), Z(laneMid)); ctx.rotate(Math.PI / 4);
-  ctx.shadowColor = 'rgba(255,214,76,.9)'; ctx.shadowBlur = S(2.5); ctx.fillStyle = '#ffd64c'; ctx.fillRect(-size / 2, -size / 2, size, size);
-  ctx.shadowBlur = 0; ctx.lineWidth = S(.35); ctx.strokeStyle = '#10151f'; ctx.strokeRect(-size / 2, -size / 2, size, size); ctx.fillStyle = '#10151f'; ctx.fillRect(-size * .16, -size * .16, size * .32, size * .32); ctx.restore();
-  // the apron in front of the bays gets oil stains and tyre marks
+  // the work yard: a hazard-yellow dashed outline round each side of the apron, and a dark rubber mat under every car being worked on
+  ctx.save(); ctx.setLineDash([S(1.4), S(.9)]); ctx.strokeStyle = '#ffc21a'; ctx.lineWidth = S(.28);
+  const yx0 = H.x1 + 1.6, yx1 = f.x1 - 1.6;
+  ctx.strokeRect(X(yx0), Z(f.z0 + 1.8), S(yx1 - yx0), S(lane.z0 - 1.2 - (f.z0 + 1.8))); ctx.strokeRect(X(yx0), Z(lane.z1 + 1.2), S(yx1 - yx0), S(f.z1 - 1.8 - (lane.z1 + 1.2))); ctx.restore();
+  for (const item of geo.yard) if (item.kind === 'hood-car' || item.kind === 'jack-car') { rect(item.x0 - 1.2, item.z0 - 1, item.x1 + 1.2, item.z1 + 1, '#2c3036'); }
+  // oil stains and tyre marks on the apron
   ctx.fillStyle = 'rgba(20,22,26,.18)';
   for (const [x, z, r] of [[H.x1 + 6, geo.bays[0][0] + 6, 1.4], [H.x1 + 9, geo.bays[1][0] + 5, 1.1], [H.x1 + 4, geo.bays[1][1] - 4, 1.6]]) { ctx.beginPath(); ctx.ellipse(X(x), Z(z), S(r * 1.4), S(r), 0, 0, Math.PI * 2); ctx.fill(); }
 }
@@ -493,6 +494,50 @@ function buildRepairBuilding(group, block, geo) {
   // ---- customer cars waiting on the forecourt ----
   for (const car of geo.cars) { const model = makeVehicleModel(vehicleById(car.model), 'p1', '', car.colour); model.position.set(car.x, 0, car.z); model.rotation.y = car.angle; group.add(model); }
 
+  // ---- the work yard: a mechanic's forecourt, with cars being worked on ----
+  const bit = (parent, geometry, material, x, y, z) => { const mesh = new THREE.Mesh(geometry, material); mesh.position.set(x, y, z); mesh.castShadow = true; parent.add(mesh); return mesh; };
+  const person = (item, coverall = '#2b5fa8') => { // a low-poly mechanic in overalls (lean: bent over the work with both hands out; stand: arms down)
+    const g = new THREE.Group(), skin = std('#e0b48c'), suit = std(coverall), boot = std('#1b1d22'), cap = std('#d63a2e');
+    for (const side of [-1, 1]) { bit(g, new THREE.BoxGeometry(.32, .95, .34), suit, side * .2, .55, 0); bit(g, new THREE.BoxGeometry(.34, .16, .5), boot, side * .2, .08, .06); }
+    const upper = new THREE.Group(); upper.position.set(0, 1.02, 0); g.add(upper); if (item.pose === 'lean') upper.rotation.x = .8;
+    bit(upper, new THREE.BoxGeometry(.82, 1.0, .46), suit, 0, .5, 0); bit(upper, new THREE.BoxGeometry(.84, .1, .48), std('#caa23a'), 0, .22, 0);
+    bit(upper, new THREE.SphereGeometry(.27, 12, 10), skin, 0, 1.3, 0); bit(upper, new THREE.CylinderGeometry(.29, .29, .12, 12), cap, 0, 1.5, 0); bit(upper, new THREE.BoxGeometry(.3, .05, .3), cap, 0, 1.46, .26);
+    for (const side of [-1, 1]) { const arm = new THREE.Group(); arm.position.set(side * .54, .9, 0); arm.rotation.x = item.pose === 'lean' ? -1.35 : -.1; upper.add(arm); bit(arm, new THREE.BoxGeometry(.22, .85, .22), suit, 0, -.42, 0); bit(arm, new THREE.SphereGeometry(.13, 8, 8), skin, 0, -.9, 0); if (side === 1 && item.pose === 'lean') bit(arm, new THREE.BoxGeometry(.07, .07, .6), std('#c8ced8', { metalness: .8 }), 0, -.95, .2); }
+    g.position.set(item.x, 0, item.z); g.rotation.y = item.angle || 0; group.add(g);
+  };
+  const hoodUp = (model, colour) => { // open the bonnet of a car model: an engine bay, an engine, a battery and a radiator, with the bonnet propped up
+    const bay = new THREE.Group(); model.add(bay); const metal = std('#5b6270', { metalness: .6, roughness: .4 });
+    bit(bay, new THREE.BoxGeometry(2.3, .14, 1.75), std('#0e1115'), 0, 1.2, 1.78); bit(bay, new THREE.BoxGeometry(1.15, .5, .95), metal, 0, 1.52, 1.8); bit(bay, new THREE.BoxGeometry(.95, .18, .5), std('#c0392b'), 0, 1.86, 1.8);
+    for (const x of [-.36, -.12, .12, .36]) bit(bay, new THREE.CylinderGeometry(.05, .05, .35, 6), std('#dfe5ec', { metalness: .9 }), x, 2.0, 1.8);
+    bit(bay, new THREE.BoxGeometry(.52, .4, .36), std('#15181d'), .82, 1.48, 1.25); bit(bay, new THREE.BoxGeometry(.4, .06, .24), std('#d63a2e'), .82, 1.7, 1.25); bit(bay, new THREE.BoxGeometry(1.9, .55, .12), std('#2a2f38'), 0, 1.5, 2.55);
+    const hood = new THREE.Group(); hood.position.set(0, 1.2, .95); hood.rotation.x = -1.2; bay.add(hood);
+    bit(hood, new THREE.BoxGeometry(2.55, .08, 1.75), new THREE.MeshStandardMaterial({ color: colour, metalness: .3, roughness: .4 }), 0, .04, .88); bit(hood, new THREE.BoxGeometry(2.35, .02, 1.55), std('#8a8f98'), 0, -.01, .88);
+    bit(bay, new THREE.CylinderGeometry(.025, .025, 1.5, 6), std('#c8ced8', { metalness: .8 }), 1.05, 1.95, 1.35).rotation.x = -.35;
+  };
+  const yardCar = (item, kind) => {
+    const model = makeVehicleModel(vehicleById('car'), 'p1', '', item.colour), holder = new THREE.Group(); holder.position.set(item.x, 0, item.z); holder.rotation.y = item.angle; holder.add(model); group.add(holder);
+    if (kind === 'hood') hoodUp(model, item.colour);
+    else { model.position.y = .6; for (const sx of [-1.15, 1.15]) for (const sz of [-1.7, 1.7]) bit(holder, new THREE.ConeGeometry(.34, .6, 4), std('#d63a2e'), sx, .3, sz); }
+  };
+  for (const item of geo.yard) {
+    const { x, z } = item;
+    if (item.kind === 'hood-car') yardCar(item, 'hood'); else if (item.kind === 'jack-car') yardCar(item, 'jack'); else if (item.kind === 'mechanic') person(item);
+    else if (item.kind === 'chest') { part(new THREE.BoxGeometry(2.4, 2.0, 1.1), std('#c0392b', { metalness: .3 }), x, 1.2, z); part(new THREE.BoxGeometry(2.5, .12, 1.2), std('#2a2f38'), x, 2.24, z, false);
+      for (let i = 0; i < 4; i++) { part(new THREE.BoxGeometry(2.1, .06, .04), std('#1b1d22'), x, .55 + i * .45, z + .57, false); part(new THREE.BoxGeometry(.7, .08, .08), std('#c8ced8', { metalness: .8 }), x, .62 + i * .45, z + .62, false); }
+      for (const sx of [-1, 1]) part(new THREE.CylinderGeometry(.2, .2, .14, 10), std('#15181d'), x + sx * 1, .2, z, false).rotation.x = Math.PI / 2;
+      part(new THREE.BoxGeometry(.5, .35, .3), std('#e0b83a'), x - .6, 2.5, z, false); part(new THREE.BoxGeometry(.35, .08, .8), std('#c8ced8', { metalness: .8 }), x + .5, 2.34, z + .1, false); }   // a toolbox and a spanner on top
+    else if (item.kind === 'charger') { part(new THREE.BoxGeometry(1.2, 1.3, .9), std('#ffc21a'), x, 1.0, z); part(new THREE.BoxGeometry(.8, .5, .05), std('#15181d'), x, 1.2, z + .47, false); part(new THREE.CylinderGeometry(.04, .04, 1.4, 6), std('#2a2f38'), x - .5, 2.0, z - .3, false);
+      for (const sx of [-1, 1]) part(new THREE.CylinderGeometry(.24, .24, .12, 10), std('#15181d'), x + sx * .55, .24, z, false).rotation.x = Math.PI / 2; }
+    else if (item.kind === 'tyres') { for (let i = 0; i < 3; i++) part(new THREE.CylinderGeometry(.62, .62, .48, 16), std('#101216', { roughness: .95 }), x, .26 + i * .5, z, true);
+      part(new THREE.CylinderGeometry(.36, .36, .5, 12), std('#aeb4bd', { metalness: .8, roughness: .3 }), x, 1.78, z, false);
+      const lean = part(new THREE.CylinderGeometry(.62, .62, .48, 16), std('#101216', { roughness: .95 }), x + .9, .75, z - .6); lean.rotation.z = Math.PI / 2 - .35; }
+    else if (item.kind === 'drums') for (const dz of [-.8, .8]) { part(new THREE.CylinderGeometry(.75, .75, 1.8, 18), std('#2a4d8f', { metalness: .3 }), x, .9, z + dz); part(new THREE.CylinderGeometry(.77, .77, .22, 18), std('#e0e2e6'), x, .9, z + dz, false); }
+    else if (item.kind === 'hoist') { const red = std('#c0392b', { metalness: .3 }), bx = x - 1.3;                                   // an engine hoist with an engine hung on its chain
+      part(new THREE.BoxGeometry(.4, 3.6, .4), red, bx, 1.9, z); part(new THREE.BoxGeometry(.4, .3, 3.6), red, bx, .35, z); part(new THREE.BoxGeometry(2.9, .32, .34), red, bx + 1.4, 3.7, z);
+      for (const sz of [-1.7, 1.7]) part(new THREE.CylinderGeometry(.2, .2, .14, 10), std('#15181d'), bx, .2, z + sz, false).rotation.x = Math.PI / 2;
+      part(new THREE.CylinderGeometry(.03, .03, 1.2, 6), std('#2a2f38'), bx + 2.7, 3.0, z, false); part(new THREE.BoxGeometry(1.2, .75, .9), std('#5b6270', { metalness: .6 }), bx + 2.7, 2.1, z); part(new THREE.BoxGeometry(.9, .2, .5), std('#c0392b'), bx + 2.7, 2.6, z, false); }
+  }
+
   // ---- the garage: floor, walls, bays, roof ----
   const floorMat = std('#ffffff', { roughness: .55, metalness: .08, map: concreteTexture(H.x1 - H.x0, H.z1 - H.z0), emissive: '#ffffff', emissiveIntensity: .32 }); floorMat.emissiveMap = floorMat.map;
   { const mesh = new THREE.Mesh(new THREE.BoxGeometry(H.x1 - H.x0, .12, H.z1 - H.z0), floorMat); mesh.position.set((H.x0 + H.x1) / 2, .06, (H.z0 + H.z1) / 2); mesh.receiveShadow = true; group.add(mesh); }
@@ -523,13 +568,11 @@ function buildRepairBuilding(group, block, geo) {
     part(new THREE.BoxGeometry(.2, y1 - y0, wz1 - wz0), windows, U.x1 + .1, (y0 + y1) / 2, (wz0 + wz1) / 2, false);
     for (let z = wz0; z <= wz1 + .01; z += (wz1 - wz0) / 6) part(new THREE.BoxGeometry(.3, y1 - y0 + .2, .3), std('#1b1d22'), U.x1 + .15, (y0 + y1) / 2, z, false);
     part(new THREE.BoxGeometry(.3, .3, wz1 - wz0 + .4), std('#1b1d22'), U.x1 + .15, y0, (wz0 + wz1) / 2, false); part(new THREE.BoxGeometry(.3, .3, wz1 - wz0 + .4), std('#1b1d22'), U.x1 + .15, y1, (wz0 + wz1) / 2, false); }
-  board('TIRE REPAIR', 8, 1.5, '#101216', '#ffffff', EAST, U.x1 + .04, upperBase + 6.3, (U.z0 + U.z1) / 2 - 12, .06); board('TIRE REPAIR', 8, 1.5, '#101216', '#ffffff', EAST, U.x1 + .04, upperBase + 6.3, (U.z0 + U.z1) / 2 + 12, .06);
   // the balcony railing (black, with two rails) and the white boards hung on it
   const rail = std('#15181d', { metalness: .5 }), rx = H.x1 - .5, ry = roofTop;
   for (let z = H.z0 + .5; z <= H.z1 - .5 + .01; z += 4) part(new THREE.BoxGeometry(.14, 1.2, .14), rail, rx, ry + .6, z, false);
   for (const y of [.65, 1.2]) part(new THREE.BoxGeometry(.12, .1, H.z1 - H.z0 - .8), rail, rx, ry + y, (H.z0 + H.z1) / 2, false);
   for (const z of [H.z0 + .5, H.z1 - .5]) { for (const y of [.65, 1.2]) part(new THREE.BoxGeometry(rx - U.x1, .1, .12), rail, (rx + U.x1) / 2, ry + y, z, false); for (let x = U.x1 + 2; x < rx; x += 4) part(new THREE.BoxGeometry(.14, 1.2, .14), rail, x, ry + .6, z, false); }
-  board('CAR WASH', 6, 1.4, '#e9eaec', '#15181d', EAST, rx + .1, ry + .85, H.z0 + 12, .04); board('CAR WASH', 6, 1.4, '#e9eaec', '#15181d', EAST, rx + .1, ry + .85, H.z1 - 12, .04);
   { const sign = new THREE.Mesh(new THREE.PlaneGeometry(30, 3), new THREE.MeshStandardMaterial({ map: dlTextTexture(2048, 205, (ctx, w, hgt) => { ctx.clearRect(0, 0, w, hgt); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `800 ${Math.round(hgt * .82)}px Arial`; if ('letterSpacing' in ctx) ctx.letterSpacing = '14px';
       ctx.fillStyle = '#3d4148'; ctx.fillText('REPAIR FLOW', w / 2 + 6, hgt / 2 + 8); ctx.fillStyle = '#d3d7dc'; ctx.fillText('REPAIR FLOW', w / 2, hgt / 2); }), transparent: true, alphaTest: .15, side: THREE.DoubleSide, metalness: .6, roughness: .35 }));
     at(sign, U.x1 - .6, upperTop + 1 + 1.6, (U.z0 + U.z1) / 2, EAST); }                                                                             // the big silver letters on the roof
@@ -542,25 +585,37 @@ function buildRepairBuilding(group, block, geo) {
     for (let i = 0; i < 6; i++) part(new THREE.BoxGeometry(.08, 3.4, .05), std('#5b8bd9', { roughness: .4 }), A.x1 + .32, 2.0, mid - 3 + i * 1.2, false); }                    // hanging brush strips
   board('CAR WASH', 11, 1.5, '#101216', '#ffffff', EAST, A.x1 + .06, A.height + .85, (A.z0 + A.z1) / 2, .1);
 
-  // ---- the hydraulic lift: pad, two blue posts, yellow arms (drive between the posts and onto the pad) ----
-  const padMat = repairLiftMat = new THREE.MeshStandardMaterial({ color: '#2a2f38', metalness: .5, roughness: .4, emissive: '#ff7a1a', emissiveIntensity: .8 });
-  part(new THREE.CylinderGeometry(L.enterRadius + .7, L.enterRadius + .85, .14, 56), padMat, L.x, .19, L.z, false).receiveShadow = true;
-  part(new THREE.CylinderGeometry(L.enterRadius - .5, L.enterRadius - .5, .03, 56), std('#161a21', { metalness: .6, roughness: .35 }), L.x, .275, L.z, false);
-  { const ring = new THREE.Mesh(new THREE.TorusGeometry(L.enterRadius + .65, .09, 8, 72), new THREE.MeshBasicMaterial({ color: '#ffb347' })); ring.rotation.x = Math.PI / 2; ring.position.set(L.x, .29, L.z); group.add(ring); }
-  { const chevrons = new THREE.Mesh(new THREE.PlaneGeometry(L.enterRadius * 1.6, L.enterRadius * 1.6), new THREE.MeshBasicMaterial({ map: dlTextTexture(256, 256, (ctx, w, hgt) => { ctx.clearRect(0, 0, w, hgt); ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 22; ctx.lineJoin = 'miter'; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(70 + i * 56, 60); ctx.lineTo(116 + i * 56 - 56, 128); ctx.lineTo(70 + i * 56, 196); ctx.stroke(); } }), transparent: true }));
-    chevrons.rotation.x = -Math.PI / 2; chevrons.rotation.z = 0; chevrons.position.set(L.x, .3, L.z); group.add(chevrons); }
-  const glowFloor = new THREE.Mesh(new THREE.PlaneGeometry(L.enterRadius * 3.6, L.enterRadius * 3.6), new THREE.MeshBasicMaterial({ map: srPoolTexture(), color: '#ff9a3c', transparent: true, opacity: .42, blending: THREE.AdditiveBlending, depthWrite: false })); glowFloor.rotation.x = -Math.PI / 2; glowFloor.position.set(L.x, .17, L.z); group.add(glowFloor);
-  const post = std('#2f55c4', { metalness: .45, roughness: .42 }), cap = std('#1a1f27', { metalness: .5 }), arm = std('#ffc21a', { metalness: .3, roughness: .45 });
-  for (const side of [-1, 1]) {
-    const pz = L.z + side * L.postOffset;
-    part(new THREE.BoxGeometry(1.2, 6.8, 1.0), post, L.x, 3.4, pz); part(new THREE.BoxGeometry(1.4, .3, 1.2), cap, L.x, 6.95, pz); part(new THREE.BoxGeometry(2.8, .16, 2.4), cap, L.x, .2, pz, false);
-    part(new THREE.BoxGeometry(1.5, 1.2, 1.3), cap, L.x, 1.0, pz);
-    for (const dx of [-1.7, 1.7]) { const len = L.postOffset - 1.2; part(new THREE.BoxGeometry(.55, .3, len), arm, L.x + dx, .55, L.z + side * (1.2 + len / 2), false); part(new THREE.CylinderGeometry(.34, .34, .12, 14), cap, L.x + dx, .75, L.z + side * 1.2, false); }
-    part(new THREE.CylinderGeometry(.1, .1, 3.2, 8), std('#c8ced8', { metalness: .8, roughness: .25 }), L.x + .9, 1.6, pz + side * .75, false);                // a hydraulic ram
+  // ---- the two hydraulic lifts, one in line with each bay: blue posts, yellow arms. Bay 1's lift is free (drive between the posts onto the glowing
+  //      pad to upgrade); bay 2's lift already has a car up on it (scenery). ----
+  const post = std('#2f55c4', { metalness: .45, roughness: .42 }), cap = std('#1a1f27', { metalness: .5 }), arm = std('#ffc21a', { metalness: .3, roughness: .45 }), steelRod = std('#c8ced8', { metalness: .8, roughness: .25 });
+  const buildLift = (Lx, raised) => {  // raised: how high the carriage and arms have been wound up the posts (0 = on the floor)
+    for (const side of [-1, 1]) {
+      const pz = Lx.z + side * Lx.postOffset;
+      part(new THREE.BoxGeometry(1.2, 6.8, 1.0), post, Lx.x, 3.4, pz); part(new THREE.BoxGeometry(1.4, .3, 1.2), cap, Lx.x, 6.95, pz); part(new THREE.BoxGeometry(2.8, .16, 2.4), cap, Lx.x, .2, pz, false);
+      part(new THREE.BoxGeometry(1.5, 1.2, 1.3), cap, Lx.x, 1.0 + raised, pz);
+      for (const dx of [-1.7, 1.7]) { const len = Lx.postOffset - 1.2; part(new THREE.BoxGeometry(.55, .3, len), arm, Lx.x + dx, .55 + raised, Lx.z + side * (1.2 + len / 2), false); part(new THREE.CylinderGeometry(.34, .34, .12, 14), cap, Lx.x + dx, .75 + raised, Lx.z + side * 1.2, false); }
+      part(new THREE.CylinderGeometry(.1, .1, 3.2 + raised, 8), steelRod, Lx.x + .9, 1.6 + raised / 2, pz + side * .75, false);   // a hydraulic ram
+    }
+  };
+  { // the free lift: a glowing pad to drive onto, a bobbing arrow and a label
+    const padMat = repairLiftMat = new THREE.MeshStandardMaterial({ color: '#2a2f38', metalness: .5, roughness: .4, emissive: '#ff7a1a', emissiveIntensity: .8 });
+    part(new THREE.CylinderGeometry(L.enterRadius + .7, L.enterRadius + .85, .14, 56), padMat, L.x, .19, L.z, false).receiveShadow = true;
+    part(new THREE.CylinderGeometry(L.enterRadius - .5, L.enterRadius - .5, .03, 56), std('#161a21', { metalness: .6, roughness: .35 }), L.x, .275, L.z, false);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(L.enterRadius + .65, .09, 8, 72), new THREE.MeshBasicMaterial({ color: '#ffb347' })); ring.rotation.x = Math.PI / 2; ring.position.set(L.x, .29, L.z); group.add(ring);
+    const chevrons = new THREE.Mesh(new THREE.PlaneGeometry(L.enterRadius * 1.6, L.enterRadius * 1.6), new THREE.MeshBasicMaterial({ map: dlTextTexture(256, 256, (ctx, w, hgt) => { ctx.clearRect(0, 0, w, hgt); ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 22; ctx.lineJoin = 'miter'; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(70 + i * 56, 60); ctx.lineTo(116 + i * 56 - 56, 128); ctx.lineTo(70 + i * 56, 196); ctx.stroke(); } }), transparent: true }));
+    chevrons.rotation.x = -Math.PI / 2; chevrons.position.set(L.x, .3, L.z); group.add(chevrons);
+    const glowFloor = new THREE.Mesh(new THREE.PlaneGeometry(L.enterRadius * 3.6, L.enterRadius * 3.6), new THREE.MeshBasicMaterial({ map: srPoolTexture(), color: '#ff9a3c', transparent: true, opacity: .42, blending: THREE.AdditiveBlending, depthWrite: false })); glowFloor.rotation.x = -Math.PI / 2; glowFloor.position.set(L.x, .17, L.z); group.add(glowFloor);
+    buildLift(L, 0);
+    repairArrow = part(new THREE.ConeGeometry(.9, 1.5, 4), glowMat('#ffb347', 1.2), L.x, 4.2, L.z, false); repairArrow.rotation.x = Math.PI;
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.2), new THREE.MeshBasicMaterial({ map: dlTextTexture(512, 88, (ctx, w, hgt) => { ctx.clearRect(0, 0, w, hgt); ctx.fillStyle = 'rgba(16,18,22,.85)'; ctx.fillRect(0, 0, w, hgt); ctx.fillStyle = '#ffb347'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 52px Arial'; ctx.fillText('UPGRADE LIFT', w / 2, hgt / 2 + 2); }), transparent: true }));
+    at(label, L.x, 5.6, L.z, -EAST);
   }
-  repairArrow = part(new THREE.ConeGeometry(.9, 1.5, 4), glowMat('#ffb347', 1.2), L.x, 4.2, L.z, false); repairArrow.rotation.x = Math.PI;       // a bobbing arrow over the pad
-  { const label = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.2), new THREE.MeshBasicMaterial({ map: dlTextTexture(512, 88, (ctx, w, hgt) => { ctx.clearRect(0, 0, w, hgt); ctx.fillStyle = 'rgba(16,18,22,.85)'; ctx.fillRect(0, 0, w, hgt); ctx.fillStyle = '#ffb347'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 52px Arial'; ctx.fillText('UPGRADE LIFT', w / 2, hgt / 2 + 2); }), transparent: true }));
-    at(label, L.x, 5.6, L.z, -EAST); }
+  { // the busy lift: the carriage and arms wound up, a car in the air with its bonnet up, a mechanic beside it, a drip tray and creeper on the floor
+    const LB = geo.liftBusy, up = 1.9;
+    buildLift(LB, up);
+    const model = makeVehicleModel(vehicleById(LB.car.model), 'p1', '', LB.car.colour); model.position.set(LB.x, up + .3, LB.z); model.rotation.y = -EAST; group.add(model);
+    part(new THREE.BoxGeometry(3.4, .08, 1.6), std('#2c3036'), LB.x, .17, LB.z, false); part(new THREE.BoxGeometry(2.2, .1, .8), std('#e0b83a'), LB.x + 3.4, .18, LB.z + 2.4, false);
+  }
 
   // ---- the workshop: shelves, tyre racks, workbench, tool carts, oil drums, work lights, cones ----
   const cardboard = ['#b98a55', '#a97b49', '#c89a64'], cans = ['#3a8fd9', '#d9a43a', '#c0392b', '#2f8f55'];
@@ -584,9 +639,10 @@ function buildRepairBuilding(group, block, geo) {
     for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) part(new THREE.CylinderGeometry(.22, .22, .16, 10), std('#15181d'), cx + dx * (w / 2 - .3), .22, cz + dz * (d / 2 - .3), false).rotation.z = Math.PI / 2; }
   for (const drum of I.drums) { part(new THREE.CylinderGeometry(.75, .75, 1.8, 18), std('#1b1d22', { metalness: .3 }), drum.x, .9, drum.z); part(new THREE.CylinderGeometry(.77, .77, .5, 18), std('#ffc21a'), drum.x, .9, drum.z, false); }
   for (const l of I.lights) { part(new THREE.BoxGeometry(.9, .2, .9), std('#ffc21a'), l.x, .2, l.z, false); part(new THREE.CylinderGeometry(.06, .06, 1.8, 6), std('#2a2f38'), l.x, 1.1, l.z, false); part(new THREE.BoxGeometry(.9, .7, .2), glowMat('#ffffff', 1.6), l.x, 2.1, l.z, false); }
-  for (const [x, z] of [[58, 169], [70, 179], [72, 169.5], [104, 160], [104, 188]]) { part(new THREE.ConeGeometry(.42, .9, 12), std('#ff7a1a'), x, .55, z, false); part(new THREE.CylinderGeometry(.3, .34, .18, 12), std('#f4f4f0'), x, .6, z, false); part(new THREE.BoxGeometry(1, .08, 1), std('#15181d'), x, .17, z, false); }
+  for (const p of (I.people || [])) person(p, '#a8321f');   // a mechanic in red overalls by the lifted car
+  for (const [x, z] of [[58, 158], [71, 172.5], [58, 178], [71, 192], [104, 158], [104, 190]]) { part(new THREE.ConeGeometry(.42, .9, 12), std('#ff7a1a'), x, .55, z, false); part(new THREE.CylinderGeometry(.3, .34, .18, 12), std('#f4f4f0'), x, .6, z, false); part(new THREE.BoxGeometry(1, .08, 1), std('#15181d'), x, .17, z, false); }
   part(new THREE.BoxGeometry(2, 2.6, .35), std('#9aa0a8', { metalness: .6, roughness: .35 }), 86, 1.4, H.z0 + 1.3, false);                                                                // a step ladder by the north wall
-  for (const [x, z, w, d] of [[56, 168, 6, 3], [78, 184, 5, 3], [64, 193, 7, 2.6]]) { const mat = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: '#15181d', transparent: true, opacity: .55 })); mat.rotation.x = -Math.PI / 2; mat.position.set(x, .13, z); group.add(mat); }   // dark mats and oil
+  for (const [x, z, w, d] of [[52, 165, 6, 3], [80, 175, 5, 3], [92, 165, 7, 2.6]]) { const mat = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: '#15181d', transparent: true, opacity: .55 })); mat.rotation.x = -Math.PI / 2; mat.position.set(x, .13, z); group.add(mat); }   // dark mats and oil
 }
 
 // ============================================================================
