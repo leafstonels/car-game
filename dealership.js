@@ -22,7 +22,7 @@
  *   Only you can read or write it (see database.rules.json: publish the new rules or online saving is refused;
  *   the game still works and keeps your garage in this browser).
  *
- * LOADED: after world.js, before licence.js and game.js. Only data and functions are defined here; nothing touches
+ * LOADED: after world.js, before repair.js, arena.js, licence.js and game.js. Only data and functions are defined here; nothing touches
  * the 3D scene or the page until the player enters the world.
  *
  * SECTIONS
@@ -46,7 +46,7 @@ const MONEY_STEP = 100000, MONEY_CAP = 10000000;
 
 // What the shop sells. `id` is a vehicle from vehicles.js; `title` is the big word behind the car; `blurb` is the line under it;
 // `price` 0 = you start with it.
-// (The special abilities of the roadster and the tank are NOT sold here: they come later, from the repair shop.)
+// (Upgrades - engine, nitro, special abilities, guns - are not sold here: they are at the repair shop, repair.js.)
 const SHOP_CARS = Object.freeze([
   { id: 'car', title: 'RUMBLE', price: 0, blurb: 'Balanced and easy to drive. The one you start with.' },
   { id: 'roadster', title: 'ROADSTER', price: 45000, blurb: 'Low, light and quick on its feet.' },
@@ -83,7 +83,7 @@ function cleanGarage(raw) { // whatever was saved or downloaded, turned into a g
   const clean = { money: STARTING_MONEY, equipped: 'car', owned: {} };
   if (raw && typeof raw === 'object') {
     if (Number.isFinite(raw.money)) clean.money = Math.min(MONEY_CAP, Math.max(0, Math.floor(raw.money)));
-    for (const item of SHOP_CARS) { const entry = raw.owned?.[item.id]; if (entry) clean.owned[item.id] = { colour: HEX_COLOUR.test(entry.colour) ? entry.colour.toLowerCase() : stockPaint(item.id) }; }
+    for (const item of SHOP_CARS) { const entry = raw.owned?.[item.id]; if (entry) { clean.owned[item.id] = { colour: HEX_COLOUR.test(entry.colour) ? entry.colour.toLowerCase() : stockPaint(item.id) }; const tune = cleanTune(entry.tune); if (tuneIsSet(tune)) clean.owned[item.id].tune = tune; } } // (the upgrades bought at the repair shop: repair.js)
     if (typeof raw.equipped === 'string' && clean.owned[raw.equipped]) clean.equipped = raw.equipped;
   }
   if (!clean.owned.car) clean.owned.car = { colour: stockPaint('car') };
@@ -91,7 +91,7 @@ function cleanGarage(raw) { // whatever was saved or downloaded, turned into a g
   return clean;
 }
 const garageEquipped = () => (garage ? garage.equipped : 'car');
-const garagePaintFor = id => garage?.owned?.[id]?.colour || '';   // the player's colour for a car they own ('' = factory colour)
+const garagePaintFor = id => garage?.owned?.[baseVehicleId(id)]?.colour || '';   // the player's colour for a car they own ('' = factory colour)
 
 const garageCacheKey = uid => `${GARAGE_KEY}:${uid || 'local'}`;
 function readGarageCache(uid) { try { const saved = JSON.parse(storageGet(garageCacheKey(uid)) || 'null'); return saved ? { garage: cleanGarage(saved.garage), dirty: !!saved.dirty } : null; } catch { return null; } }
@@ -105,7 +105,7 @@ function garageBegin() {
   setMoney(garage.money);
   if (RANKED) garageSync();
 }
-function garageChanged() { setMoney(garage.money); applyGarageToWorldCar(); if (dealershipOpen()) shopRender(false); if (typeof arenaHubRefresh === 'function') arenaHubRefresh(); }
+function garageChanged() { setMoney(garage.money); applyGarageToWorldCar(); if (dealershipOpen()) shopRender(false); if (typeof repairRefresh === 'function') repairRefresh(); if (typeof arenaHubRefresh === 'function') arenaHubRefresh(); }
 
 async function garageSync() { // the database has the final word, unless this browser has changes it has not uploaded yet
   const seq = ++garageSyncSeq;
