@@ -332,8 +332,9 @@ function makeCar(id, x, z, angle, vehicle) {
   return { id, x, y: 0, angle, z, speed: 0, health: vehicle.maxHealth, maxHealth: vehicle.maxHealth, cooldownUntil: 0, eliminated: false, vehicle: vehicle.id };
 }
 function createRoundState(status = 'waiting') {
-  const p1Car = vehicleById(roomMeta?.hostVehicle || selectedCar().id);
-  const p2Car = vehicleById(roomMeta?.guestVehicle || selectedCar().id);
+  const own = typeof matchVehicleId === 'function' ? matchVehicleId() : selectedCar().id;
+  const p1Car = vehicleById(roomMeta?.hostVehicle || own);
+  const p2Car = vehicleById(roomMeta?.guestVehicle || own);
   return {
     version: 2,
     match: { status, countdownEndsAt: 0, winner: null, finishedAt: 0, round: 0, replay: { p1: false, p2: false } },
@@ -345,7 +346,7 @@ function createRoundState(status = 'waiting') {
   };
 }
 function selectedCar() { return VEHICLES[selectedCarIndex]; }
-function vehicleById(id) { return VEHICLES.find(vehicle => vehicle.id === id) || VEHICLES[0]; }
+function vehicleById(id) { return VEHICLES.find(vehicle => vehicle.id === id) || (typeof tunedVehicle === 'function' && tunedVehicle(id)) || VEHICLES[0]; } // (a vehicle with upgrades has an id like "roadster~e2n1s0g1": repair.js)
 function vehicleOf(car) { return vehicleById(car.vehicle); }
 function ownCar() { return state.cars[ownPlayerKey()]; }
 
@@ -378,7 +379,7 @@ async function publicRoomsRequest() {
   return response.json();
 }
 function playerRecord(name) {
-  return { id: randomId('driver'), name, vehicle: selectedCar().id, joinedAt: Date.now(), lastSeenAt: Date.now() };
+  return { id: randomId('driver'), name, vehicle: typeof matchVehicleId === 'function' ? matchVehicleId() : selectedCar().id, joinedAt: Date.now(), lastSeenAt: Date.now() };
 }
 // ============================================================================
 // 07 · ACCOUNTS, UNIQUE DRIVER NAMES AND THE LEADERBOARD
@@ -688,6 +689,7 @@ function makeFlame(rearZ) {
 function makeVehicleModel(vehicle, side, label, bodyColour) {
   const spec = VEHICLE_MODELS[vehicle.model] || VEHICLE_MODELS.car, paint = { ...(vehicle.paint[side] || vehicle.paint.p1), ...(bodyColour ? { body: bodyColour } : {}) };
   const group = new THREE.Group(); spec.build(group, paint);
+  if (vehicle.tune && typeof addUpgradeParts === 'function') addUpgradeParts(group, vehicle, spec, paint); // exhausts, nitro bottles, guns ... (repair.js)
   if (vehicle.boost) { group.userData.flame = makeFlame(spec.rearZ); group.add(group.userData.flame); }
   if (label) { const sprite = makeLabel(label, paint.body); sprite.position.set(0, spec.labelHeight, 0); group.add(sprite); }
   return group;
@@ -803,7 +805,7 @@ async function hostRoom(options = {}) {
   const arenaId = arenaById(options.arena).id, bet = typeof garage !== 'undefined' && garage ? arenaCleanBet(options.bet) : 0;
   if (bet && !canAffordBet(bet)) { setMenuStatus(`You need ${betMoney(bet)} to host this bet.`); return; }
   const name = await ensureDriver(ui.menuStatus); if (!name) return;
-  role = 'host'; room = randomRoom(); roomMeta = { hostName: name, hostVehicle: selectedCar().id, guestName: '', guestVehicle: '', public: options.public !== false, arena: arenaId, bet, status: 'waiting', createdAt: Date.now(), hostSeenAt: Date.now() }; state = createRoundState('waiting'); applyArena(arenaId);
+  role = 'host'; room = randomRoom(); roomMeta = { hostName: name, hostVehicle: typeof matchVehicleId === 'function' ? matchVehicleId() : selectedCar().id, guestName: '', guestVehicle: '', public: options.public !== false, arena: arenaId, bet, status: 'waiting', createdAt: Date.now(), hostSeenAt: Date.now() }; state = createRoundState('waiting'); applyArena(arenaId);
   remoteInput = blankInput(); remoteTrack.reset(); lastP2ShotSeq = 0; lastP2HitSeq = 0; p2LastShotAt = 0;
   setMenuStatus('Creating your public room…');
   const record = { meta: roomMeta, players: { p1: playerRecord(name) }, inputs: { p1: blankInput(), p2: blankInput() }, state: packState() };
@@ -1067,11 +1069,14 @@ function resolveOwnCollision(own, other, share = .5) {
   clampToArena(own);
 }
 // ---- 13c · Weapons and hits (the HOST decides all damage) ---------------------
+// How far to the side a shell starts: 0 for a normal vehicle; a vehicle with twin guns alternates between its two barrels.
+function gunSide(car, vehicle) { if (!vehicle.guns) return 0; car.gunSide = -(car.gunSide || -1); return car.gunSide * .95; }
 function fireProjectile(owner, now) {
   const car = state.cars[owner]; if (car.eliminated || now < car.cooldownUntil) return;
   const vehicle = vehicleOf(car);
   car.cooldownUntil = now + vehicle.fireCooldownMs;
-  state.projectiles.push({ id: randomId('shot'), owner, damage: vehicle.damage, x: car.x + Math.sin(car.angle) * 3.2, z: car.z + Math.cos(car.angle) * 3.2, angle: car.angle, createdAt: now });
+  const side = gunSide(car, vehicle); // twin guns fire from the left and right barrel in turn
+  state.projectiles.push({ id: randomId('shot'), owner, damage: vehicle.damage, x: car.x + Math.sin(car.angle) * 3.2 + Math.cos(car.angle) * side, z: car.z + Math.cos(car.angle) * 3.2 - Math.sin(car.angle) * side, angle: car.angle, createdAt: now });
 }
 function updateProjectiles(dt, now) {
   const remaining = [];
@@ -1171,7 +1176,7 @@ function guestFire(wall) {
   const car = state.cars.p2;
   if (!fireHeld || car.eliminated || wall < guestCooldownUntil) return;
   guestCooldownUntil = wall + vehicleOf(car).fireCooldownMs; guestShotSeq += 1;
-  const sx = car.x + Math.sin(car.angle) * 3.2, sz = car.z + Math.cos(car.angle) * 3.2;
+  const side = gunSide(car, vehicleOf(car)), sx = car.x + Math.sin(car.angle) * 3.2 + Math.cos(car.angle) * side, sz = car.z + Math.cos(car.angle) * 3.2 - Math.sin(car.angle) * side;
   const shot = { id: `p2-${guestShotSeq}`, owner: 'p2', x: sx, z: sz, sx, sz, angle: car.angle, born: performance.now(), seen: false, dead: false };
   guestShots.push(shot); lastGuestShot = shot;
   sendGuestInput(); // tell the host now instead of waiting for the next tick
