@@ -78,6 +78,7 @@ const WORLD = Object.freeze({
   //   door       the doorway in the lobby's west wall (z = its centre line)
   //   platform   the gold platform inside: drive onto it and the shop opens (enterRadius = how close to its centre you must be)
   //   interior   things inside that you cannot drive through: the stands of the display cars, the reception desk, sofas, a table, plants
+  //   frontGaps  the openings in the sidewalk along the front ([from, to] along z): the pickup lot, the bays and the car wash
   //   border     the low kerb wall round the plot; `gaps` are the openings (W/S/N/E side: [from, to] along that side)
   //   planter    the hedge strip in front of the showroom glass
   //   cars       cars for sale standing on the forecourt: a row by the glass (front) and a field (field)
@@ -191,7 +192,8 @@ const WORLD = Object.freeze({
       { kind: 'hood-car', x: 84, z: 195, angle: -Math.PI / 2, colour: '#4aa36a' }, { kind: 'hoist', x: 77.5, z: 195 },
     ],
     plaza: { lamps: [[133.5, 130], [133.5, 216], [34, 132], [104, 133]], pylon: { x: 130, z: 152.8 }, sign: { x: 114.4, z: 140 }, trees: [[8, 131], [8, 215], [8, 175], [30, 131], [30, 215], [108, 131]] },
-    border: { thickness: 1.2, height: .5, gaps: { E: [[128, 218]] } },   // the whole front (east) side is open, paved like the road
+    border: { thickness: 1.2, height: .5, gaps: { E: [[128, 218]] } },   // no kerb wall on the front (east) side: it is paved like the road
+    frontGaps: [[133, 147], [157, 191], [198, 214]],                       // the raised sidewalk along the front has three flush openings: the pickup lot, the bays, the car wash
     exitZ: 165, exitDistance: 14,
   },
 
@@ -596,6 +598,12 @@ function worldProblems(world = WORLD) {
     { const lane = { x0: H.x1, x1: f.x1, z0: repair.bays[0][0] - 2, z1: repair.bays[repair.bays.length - 1][1] + 2 };
       for (const item of repair.yard) if (item.x0 < H.x0 + REPAIR_WALL || item.x1 > H.x1 - REPAIR_WALL || item.z0 < H.z0 + REPAIR_WALL || item.z1 > H.z1 - REPAIR_WALL) problems.push(`a ${item.kind} of the work in progress is not inside the garage`);
       for (const car of repair.cars) if (overlap(rectFor(car), lane)) problems.push('a car in the parking lot blocks the lane to the bays');
+      { const gaps = world.repair.frontGaps || [], annex = world.repair.annex, aisle = (Math.max(...repair.cars.filter(c => c.angle === 0).map(c => c.z1)) + Math.min(...repair.cars.filter(c => c.angle !== 0).map(c => c.z0))) / 2;
+        const holds = (a, b) => gaps.some(([g0, g1]) => g0 <= a && g1 >= b);
+        for (const [g0, g1] of gaps) if (g1 - g0 < 14) problems.push('an opening in the repair shop sidewalk is narrower than 14');
+        if (!holds(repair.bays[0][0], repair.bays[repair.bays.length - 1][1])) problems.push('the sidewalk opening for the bays does not cover them');
+        if (!holds(annex.z0 + 1, annex.z1 - 1)) problems.push('the sidewalk opening for the car wash does not cover it');
+        if (!gaps.some(([g0, g1]) => g0 <= aisle - 4 && g1 >= aisle + 4)) problems.push('the sidewalk has no opening for the pickup lot aisle'); }
       const carWash = { x0: H.x1, x1: f.x1, z0: world.repair.annex.z0 - 1, z1: world.repair.annex.z1 + 1 }; for (const box of [...repair.cars, ...repair.plaza]) if (overlap(rectFor(box), carWash)) problems.push('something stands in front of the car wash'); }
     if (repair.solids.some(box => box.kind !== 'lift-post' && overlap(rectFor(box), { x0: l.x - l.enterRadius, x1: l.x + l.enterRadius, z0: l.z - l.enterRadius, z1: l.z + l.enterRadius }))) problems.push('something stands on the hydraulic lift pad');
     if (2 * l.postOffset - 1.2 < 9) problems.push('the lift posts are too close together (a tank needs room between them)');
