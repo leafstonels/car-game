@@ -56,7 +56,7 @@ const WORLD = Object.freeze({
   // Blocks (plots of land). `soon` marks a placeholder for a future feature. `height` is the building's height.
   blocks: [
     { id: 'arena', label: 'ARENA', x: 0, z: 0, w: 180, d: 98, height: 14, color: '#2b2f3a', roof: '#15171e' },
-    { id: 'gems', label: 'HIDDEN GEMS', soon: true, x: 206, z: 0, w: 177, d: 98, height: 9, color: '#b8844f', roof: '#6f4a2a' },
+    { id: 'gems', label: 'HIDDEN GEMS', x: 206, z: 0, w: 194, d: 98, height: 9, color: '#b8844f', roof: '#6f4a2a' },
     { id: 'repair', label: 'REPAIR FLOW', x: 0, z: 124, w: 139, d: 98, height: 15, color: '#b3261e', roof: '#23252a' },
     { id: 'parking', label: 'PARKING', type: 'lot', x: 165, z: 124, w: 144, d: 98 },
     { id: 'dealership', label: 'DEALERSHIP', x: 335, z: 124, w: 109, d: 98, height: 10, color: '#26427a', roof: '#16264a' },
@@ -67,7 +67,6 @@ const WORLD = Object.freeze({
   // Entries / exits (the diamonds on the sketch). face = which side of the block (N, E, S, W);
   // t = how far along that side, from 0 (the north or west end) to 1 (the south or east end).
   gates: [
-    { block: 'gems', face: 'W', t: .78 }, { block: 'gems', face: 'E', t: .78 },
     { block: 'parking', face: 'W', t: .5 }, { block: 'parking', face: 'E', t: .5 },
     ],
 
@@ -435,10 +434,13 @@ function worldObstacleList(world = WORLD) {
   const boxes = [], W = world.width, D = world.depth, thick = world.lot.wallThickness;
   for (const block of world.blocks) {
     if (block.type === 'lot') continue;
+    if (block.id === 'gems' && typeof cafeSolids === 'function') { boxes.push(...cafeSolids().map(s => ({ ...s, id: block.id }))); continue; }
     const dealer = world.dealership?.block === block.id ? dealershipGeometry(world) : world.arena?.block === block.id ? arenaGeometry(world) : world.repair?.block === block.id ? repairGeometry(world) : null;   // the dealership, the arena and the repair shop are buildings on open plots
     if (dealer) for (const solid of dealer.solids) boxes.push({ kind: 'building', ...solid, id: block.id });
     else boxes.push({ ...buildingRect(block, world), kind: 'building', id: block.id });
   }
+  const shop = repairGeometry(world);   // the curb along the back of the repair shop's front sidewalk
+  if (shop) for (const [a, b] of spanCuts(shop.forecourt.z0, shop.forecourt.z1, world.repair.frontGaps)) boxes.push({ x0: shop.forecourt.x1 - 1.2, x1: shop.forecourt.x1, z0: a, z1: b, kind: 'curb' });
   const lot = blockById(world.lot.block, world), L = buildingRect(lot, world);
   const gaps = (face) => world.gates.filter(gate => gate.block === lot.id && gate.face === face).map(gate => gatePoint(gate, world).z)
     .map(z => [z - world.lot.gateWidth / 2, z + world.lot.gateWidth / 2]).sort((a, b) => a[0] - b[0]);
@@ -760,6 +762,7 @@ function buildWorldScene() {
     if (block.id === WORLD.dealership?.block && typeof buildDealershipBuilding === 'function') { buildDealershipBuilding(worldGroup, block, dealershipGeometry()); continue; } // dealership.js
     if (block.id === WORLD.arena?.block && typeof buildArenaBuilding === 'function') { buildArenaBuilding(worldGroup, block, arenaGeometry()); continue; } // arena.js
     if (block.id === WORLD.repair?.block && typeof buildRepairBuilding === 'function') { buildRepairBuilding(worldGroup, block, repairGeometry()); continue; } // repair.js
+    if (block.id === 'gems' && typeof buildCafe === 'function') { buildCafe(worldGroup); continue; } // cafe.js
     const r = buildingRect(block), w = r.x1 - r.x0, d = r.z1 - r.z0, cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, h = block.height;
     worldBox(worldGroup, [w, h, d], block.color, [cx, h / 2, cz]);
     worldBox(worldGroup, [w + 1.2, 1.2, d + 1.2], block.roof, [cx, h + .6, cz]);
@@ -855,7 +858,7 @@ function startPlaying() {
 
 // Runs every frame while in the world: drive, collide with the map, follow with the camera, draw.
 function worldFrame(dt) {
-  if ((typeof dealershipOpen === 'function' && dealershipOpen()) || (typeof arenaHubOpen === 'function' && arenaHubOpen()) || (typeof repairOpen === 'function' && repairOpen())) return; // a full-screen menu is open: the world waits (and is not drawn)
+  if ((typeof dealershipOpen === 'function' && dealershipOpen()) || (typeof arenaHubOpen === 'function' && arenaHubOpen()) || (typeof repairOpen === 'function' && repairOpen()) || (typeof cafeOpen === 'function' && cafeOpen())) return; // a full-screen menu is open: the world waits (and is not drawn)
   const car = state.cars.p1;
   const input = localInput(); // boost (Shift) and jump (F) work for any vehicle that has them: built in, or installed at the repair shop
   drive(car, input, dt, Date.now());
@@ -864,6 +867,7 @@ function worldFrame(dt) {
   const model = carModels.p1; model.position.set(car.x, car.y || 0, car.z); model.rotation.y = car.angle;
   const flame = model.userData.flame; if (flame) { const boosting = Date.now() < (car.boostUntil || 0); flame.visible = boosting; if (boosting) flame.scale.y = .8 + Math.random() * .4; }
   followLocalCar(dt); followSun(car); updateWorldHud(car);
+  if (typeof cafeFrame === 'function') cafeFrame(car);
   if (typeof animateDealership === 'function') animateDealership(dt);
   if (typeof animateArena === 'function') animateArena(dt);
   if (typeof animateRepair === 'function') animateRepair(dt);
