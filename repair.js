@@ -435,9 +435,6 @@ function paintRepairGround(ctx, X, Z, S, world) {
   for (let z = lane.z0 + .4; z < lane.z1 - .4; z += 2) rect(H.x1 + 1, z, H.x1 + 1.4, z + 1, '#f4f4f0');
   ctx.strokeStyle = '#ff8a1f'; ctx.lineWidth = S(.6); ctx.lineJoin = 'miter';
   for (let x = f.x1 - 14; x > H.x1 + 6; x -= 6) { ctx.beginPath(); ctx.moveTo(X(x + 2.2), Z(laneMid - 4)); ctx.lineTo(X(x - 1.2), Z(laneMid)); ctx.lineTo(X(x + 2.2), Z(laneMid + 4)); ctx.stroke(); }
-  // a few oil stains and tyre marks in front of the bays
-  ctx.fillStyle = 'rgba(10,12,14,.3)';
-  for (const [x, z, r] of [[H.x1 + 6, geo.bays[0][0] + 6, 1.4], [H.x1 + 9, geo.bays[1][0] + 5, 1.1], [H.x1 + 4, geo.bays[1][1] - 4, 1.6]]) { ctx.beginPath(); ctx.ellipse(X(x), Z(z), S(r * 1.4), S(r), 0, 0, Math.PI * 2); ctx.fill(); }
 }
 let rpRand = 1; const rpRandom = () => ((rpRand = (rpRand * 1664525 + 1013904223) >>> 0) / 4294967296);
 function brickTexture(w, h, wainscot = 2.6) { // a brick wall painted at real size: pale bricks above, red bricks below (like the reference photo)
@@ -483,7 +480,7 @@ function buildRepairBuilding(group, block, geo) {
   // ---- the plot: sidewalk (slightly raised, cut by the driveway), kerb wall, trees, lamps, the sign pylon, bollards ----
   const gaps = cfg.border.gaps || {}, outer = { x0: block.x, x1: block.x + block.w, z0: block.z, z1: block.z + block.d }, slab = r => rb(r, 0, .14, '#d9dbde', { cast: false, roughness: .9 });
   slab({ x0: outer.x0, x1: outer.x1, z0: outer.z0, z1: f.z0 }); slab({ x0: outer.x0, x1: outer.x1, z0: f.z1, z1: outer.z1 }); slab({ x0: outer.x0, x1: f.x0, z0: f.z0, z1: f.z1 });
-  for (const [a, b] of spanCuts(f.z0, f.z1, gaps.E)) slab({ x0: f.x1, x1: outer.x1, z0: a, z1: b });
+  for (const [a, b] of spanCuts(f.z0, f.z1, cfg.frontGaps)) slab({ x0: f.x1, x1: outer.x1, z0: a, z1: b });   // the front sidewalk, with openings for the lot, the bays and the car wash
   for (const r of geo.borders) rb(r, 0, cfg.border.height, '#e4e0d4');
   const tree = (x, z) => { part(new THREE.CylinderGeometry(.26, .32, 2.6, 8), std('#6b4a2b', { roughness: 1 }), x, 1.3, z); const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(2, 1), std('#4f9d4a', { roughness: .95, flatShading: true })); crown.position.set(x, 4.3, z); crown.castShadow = true; group.add(crown); };
   for (const [x, z] of cfg.plaza.trees) tree(x, z);
@@ -494,8 +491,8 @@ function buildRepairBuilding(group, block, geo) {
   for (const z of [H.z0 + 5, geo.bays[0][1] + 1, geo.bays[1][0] - 1, H.z1 - 5]) { part(new THREE.CylinderGeometry(.22, .22, 1.2, 10), std('#ffc21a'), H.x1 + 1.2, .6, z, false); part(new THREE.CylinderGeometry(.23, .23, .22, 10), std('#15181d'), H.x1 + 1.2, .95, z, false); }   // yellow bollards at the piers
 
   { const sg = cfg.plaza.sign;                                                                                                       // a sign at the end of the lot's aisle
-    part(new THREE.CylinderGeometry(.14, .14, 2.6, 8), std('#3a424d', { metalness: .5 }), sg.x, 1.3, sg.z, false); part(new THREE.BoxGeometry(.14, 1.2, 4.8), std('#15181d'), sg.x - .1, 2.9, sg.z, false);
-    board('READY FOR PICKUP', 4.6, 1.0, '#1b4fc4', '#ffffff', EAST, sg.x - .02, 2.9, sg.z, .03); }
+    for (const dz of [-1.6, 1.6]) part(new THREE.CylinderGeometry(.14, .14, 2.5, 8), std('#3a424d', { metalness: .5 }), sg.x - .1, 1.25, sg.z + dz, false); part(new THREE.BoxGeometry(.14, 2.1, 4.6), std('#15181d'), sg.x - .1, 3.4, sg.z, false);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.0), new THREE.MeshBasicMaterial({ map: dlTextTexture(512, 233, (ctx, w, hgt) => { ctx.fillStyle = '#1b4fc4'; ctx.fillRect(0, 0, w, hgt); ctx.strokeStyle = '#fff'; ctx.lineWidth = 8; ctx.strokeRect(10, 10, w - 20, hgt - 20); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 64px Arial'; ctx.fillText('READY FOR', w / 2, hgt * .32); ctx.font = '800 100px Arial'; ctx.fillText('PICKUP', w / 2, hgt * .70); }) })); at(face, sg.x - .02, 3.4, sg.z, EAST); }
   // ---- the parking lot: cars that are fixed and waiting to be collected ----
   for (const car of geo.cars) { const model = makeVehicleModel(vehicleById(car.model), 'p1', '', car.colour); model.position.set(car.x, 0, car.z); model.rotation.y = car.angle; group.add(model); }
 
@@ -517,7 +514,8 @@ function buildRepairBuilding(group, block, geo) {
     bit(bay, new THREE.BoxGeometry(.52, .4, .36), std('#15181d'), .82, 1.48, 1.25); bit(bay, new THREE.BoxGeometry(.4, .06, .24), std('#d63a2e'), .82, 1.7, 1.25); bit(bay, new THREE.BoxGeometry(1.9, .55, .12), std('#2a2f38'), 0, 1.5, 2.55);
     const hood = new THREE.Group(); hood.position.set(0, 1.2, .95); hood.rotation.x = -1.2; bay.add(hood);
     bit(hood, new THREE.BoxGeometry(2.55, .08, 1.75), new THREE.MeshStandardMaterial({ color: colour, metalness: .3, roughness: .4 }), 0, .04, .88); bit(hood, new THREE.BoxGeometry(2.35, .02, 1.55), std('#8a8f98'), 0, -.01, .88);
-    bit(bay, new THREE.CylinderGeometry(.025, .025, 1.5, 6), std('#c8ced8', { metalness: .8 }), 1.05, 1.95, 1.35).rotation.x = -.35;
+    { const from = new THREE.Vector3(1.0, 1.2, 2.25), to = new THREE.Vector3(1.0, 2.3, 1.45), dir = to.clone().sub(from);      // the prop rod: from the body up to the inside of the raised bonnet (it stays in front of the bonnet, never through it)
+      const rod = bit(bay, new THREE.CylinderGeometry(.03, .03, dir.length(), 6), std('#c8ced8', { metalness: .8 }), (from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2); rod.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()); }
   };
   const yardCar = (item, kind) => {
     const model = makeVehicleModel(vehicleById('car'), 'p1', '', item.colour), holder = new THREE.Group(); holder.position.set(item.x, 0, item.z); holder.rotation.y = item.angle; holder.add(model); into.add(holder);
@@ -660,7 +658,7 @@ function buildRepairBuilding(group, block, geo) {
   into = indoors; for (const p of (I.people || [])) person(p, '#a8321f'); into = group;   // a mechanic in red overalls by the lifted car
   for (const [x, z] of [[58, 158], [71, 172.5], [58, 178], [71, 192], [104, 158], [104, 190]]) { part(new THREE.ConeGeometry(.42, .9, 12), std('#ff7a1a'), x, .55, z, false); part(new THREE.CylinderGeometry(.3, .34, .18, 12), std('#f4f4f0'), x, .6, z, false); part(new THREE.BoxGeometry(1, .08, 1), std('#15181d'), x, .17, z, false); }
   part(new THREE.BoxGeometry(2, 2.6, .35), std('#9aa0a8', { metalness: .6, roughness: .35 }), 86, 1.4, H.z0 + 1.3, false);                                                                // a step ladder by the north wall
-  for (const [x, z, w, d] of [[52, 165, 6, 3], [80, 175, 5, 3], [92, 165, 7, 2.6]]) { const mat = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: '#15181d', transparent: true, opacity: .55 })); mat.rotation.x = -Math.PI / 2; mat.position.set(x, .13, z); group.add(mat); }   // dark mats and oil
+
 }
 
 // ============================================================================
