@@ -873,11 +873,11 @@ function worldFrame(dt) {
   if (typeof animateRepair === 'function') animateRepair(dt);
   renderer.render(scene, camera);
   if (!onShopPlatform(car)) showroomLock = false;                      // driving onto the gold platform opens the shop
-  else if (!showroomLock && typeof openDealership === 'function' && !(typeof licenceOverlayOpen === 'function' && licenceOverlayOpen())) { showroomLock = true; openDealership(); }
+  else if (!showroomLock && typeof openDealership === 'function' && !(typeof cafeBusy === 'function' && cafeBusy()) && !(typeof licenceOverlayOpen === 'function' && licenceOverlayOpen())) { showroomLock = true; openDealership(); }
   if (!onRepairLift(car)) repairLock = false;                            // driving onto the hydraulic lift opens the upgrade screen
-  else if (!repairLock && typeof openRepair === 'function' && !(typeof licenceOverlayOpen === 'function' && licenceOverlayOpen())) { repairLock = true; openRepair(); }
+  else if (!repairLock && typeof openRepair === 'function' && !(typeof cafeBusy === 'function' && cafeBusy()) && !(typeof licenceOverlayOpen === 'function' && licenceOverlayOpen())) { repairLock = true; openRepair(); }
   if (!onArenaPlatform(car)) arenaLock = false;                        // driving onto the arena's start-line disc opens the Host / Join / Leaderboard screen
-  else if (!arenaLock && typeof openArenaHub === 'function' && !(typeof licenceOverlayOpen === 'function' && licenceOverlayOpen())) { arenaLock = true; openArenaHub(); }
+  else if (!arenaLock && typeof openArenaHub === 'function' && !(typeof cafeBusy === 'function' && cafeBusy()) && !(typeof licenceOverlayOpen === 'function' && licenceOverlayOpen())) { arenaLock = true; openArenaHub(); }
 }
 
 // ============================================================================
