@@ -78,7 +78,7 @@ function cafeFrame(car) {
   if (!cafeJob) hud.job.textContent = now < hud.until ? hud.note : '';
   cafeMark.visible = !!cafeJob; if (cafeJob) cafeMark.position.set(cafeJob.x, 0, cafeJob.z);
   const c = hud.map.getContext('2d'); c.setTransform(2, 0, 0, 2, 0, 0); c.fillStyle = '#4c7a42'; c.fillRect(0, 0, WORLD.width, WORLD.depth);
-  c.textAlign = 'center'; c.font = 'bold 11px sans-serif';
+  c.textAlign = 'center'; c.font = 'bold 18px sans-serif';
   for (const r of WORLD.roads) { c.fillStyle = '#3a4047'; c.fillRect(r.x, r.z, r.w, r.d); }
   for (const b of WORLD.blocks) { c.fillStyle = b.color || '#777d85'; c.fillRect(b.x, b.z, b.w, b.d); c.fillStyle = '#fff'; c.fillText(b.id === 'gems' ? 'CAFE' : b.label, b.x + b.w / 2, b.z + b.d / 2); }
   const dot = (x, z, colour) => { c.fillStyle = colour; c.beginPath(); c.arc(x, z, 6, 0, 7); c.fill(); };
