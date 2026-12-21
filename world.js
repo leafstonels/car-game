@@ -157,7 +157,7 @@ const WORLD = Object.freeze({
   //   interior   things inside you cannot drive through (x0, x1, z0, z1): shelves, tyre racks, a workbench, tool carts; drums and work lights (x, z)
   //   cars       customer cars waiting on the forecourt (scenery, solid)
   //   plaza      lamp posts, the sign pylon and trees
-  //   border     the low kerb wall round the plot; `gaps` are the openings (E must line up with the bays and be wider than them)
+  //   border     the low kerb wall round the plot; `gaps` are the openings (E must line up with the bays and be wider than them; here the whole east side is open)
   //   exitZ / exitDistance = where you reappear after the upgrade screen: in front of the first bay, pointing away from the building
   repair: {
     block: 'repair',
@@ -172,27 +172,26 @@ const WORLD = Object.freeze({
       shelves: [{ x0: 41, x1: 44, z0: 150, z1: 160 }, { x0: 41, x1: 44, z0: 162, z1: 170 }, { x0: 41, x1: 44, z0: 178, z1: 186 }, { x0: 41, x1: 44, z0: 188, z1: 198 }, { x0: 50, x1: 64, z0: 197, z1: 199.2 }],
       tyres: [{ x0: 41, x1: 43.6, z0: 171, z1: 177 }, { x0: 70, x1: 76, z0: 197, z1: 199.2 }],
       benches: [{ x0: 52, x1: 70, z0: 149, z1: 152 }],
-      carts: [{ x0: 74, x1: 76.6, z0: 150, z1: 153 }, { x0: 79, x1: 81.6, z0: 150, z1: 153 }, { x0: 90, x1: 92.6, z0: 195.6, z1: 198.6 }],
+      carts: [{ x0: 74, x1: 76.6, z0: 150, z1: 153 }, { x0: 79, x1: 81.6, z0: 150, z1: 153 }],
       drums: [{ x: 46, z: 151.5 }, { x: 48.6, z: 151.5 }],
       lights: [{ x: 56, z: 160 }, { x: 78, z: 190 }],
     },
-    // customer cars waiting for service, parked neatly in marked bays (nose toward the garage on the north side, toward the garage on the south side too)
+    // the small parking lot on the north half of the front: cars that are already fixed, waiting to be collected (two rows, a driving aisle between them)
     cars: [
-      ...[50, 59, 68, 77, 86, 95].map((x, i) => ({ x, z: 137, angle: 0, model: i % 3 === 1 ? 'roadster' : 'car', colour: ['#c24d6a', '#d9d9d9', '#3a7ad9', '#4aa36a', '#303a46', '#e07a2f'][i] })),
-      ...[28, 38, 48, 58].map((x, i) => ({ x, z: 209, angle: Math.PI, model: 'car', colour: ['#e0b83a', '#8a5bd0', '#c0392b', '#2f8f9d'][i] })),
+      ...[116, 120.4, 124.8, 129.2].map((x, i) => ({ x, z: 133, angle: 0, model: i === 1 ? 'roadster' : 'car', colour: ['#c24d6a', '#3a7ad9', '#d9d9d9', '#4aa36a'][i] })),
+      ...[116, 120.4, 124.8, 129.2].map((x, i) => ({ x, z: 147, angle: Math.PI, model: i === 2 ? 'roadster' : 'car', colour: ['#e07a2f', '#303a46', '#8a5bd0', '#2f8f9d'][i] })),
     ],
-    // the work yard on the apron in front of the bays (the lane to the bays, z 155 to 193, stays clear). Each: kind + x, z (+ angle, colour).
+    // the work in progress, INSIDE the garage along its north and south walls (the lifts and the lane between them stay clear). Each: kind + x, z (+ angle, colour).
     //   hood-car  a car with its bonnet up and the engine showing      jack-car  a car up on jack stands      mechanic  a mechanic (pose: lean / stand)
     //   chest     a rolling tool chest    tyres  a stack of tyres    drums  oil drums    charger  a battery charger    hoist  an engine hoist with an engine hanging
     yard: [
-      { kind: 'hood-car', x: 121, z: 141, angle: -Math.PI / 2, colour: '#e0b83a' }, { kind: 'mechanic', x: 115.9, z: 141.4, angle: Math.PI / 2, pose: 'lean' },
-      { kind: 'chest', x: 121, z: 146.8 }, { kind: 'charger', x: 127, z: 146.5 }, { kind: 'tyres', x: 130, z: 134 }, { kind: 'drums', x: 130.5, z: 142 },
-      { kind: 'jack-car', x: 121, z: 204.5, angle: -Math.PI / 2, colour: '#3a7ad9' }, { kind: 'mechanic', x: 121, z: 200.9, angle: 0, pose: 'lean' }, { kind: 'tyres', x: 121, z: 208.4 },
-      { kind: 'hood-car', x: 121, z: 213, angle: -Math.PI / 2, colour: '#4aa36a' }, { kind: 'hoist', x: 115.1, z: 213 },
-      { kind: 'chest', x: 127.5, z: 200 }, { kind: 'drums', x: 130.5, z: 209 },
+      { kind: 'hood-car', x: 96, z: 153, angle: -Math.PI / 2, colour: '#e0b83a' }, { kind: 'mechanic', x: 90.9, z: 153.4, angle: Math.PI / 2, pose: 'lean' },
+      { kind: 'chest', x: 104.5, z: 150.4 }, { kind: 'charger', x: 101, z: 152.6 }, { kind: 'tyres', x: 108, z: 151 }, { kind: 'drums', x: 84, z: 150.6 },
+      { kind: 'jack-car', x: 96, z: 196, angle: -Math.PI / 2, colour: '#3a7ad9' }, { kind: 'mechanic', x: 96, z: 191.6, angle: 0, pose: 'lean' }, { kind: 'tyres', x: 106.4, z: 197 }, { kind: 'drums', x: 103, z: 196.5 },
+      { kind: 'hood-car', x: 84, z: 195, angle: -Math.PI / 2, colour: '#4aa36a' }, { kind: 'hoist', x: 77.5, z: 195 },
     ],
-    plaza: { lamps: [[130, 131], [130, 215], [34, 132], [104, 133]], pylon: { x: 130, z: 152.5 }, trees: [[8, 131], [8, 215], [8, 175], [30, 131], [112, 131]] },
-    border: { thickness: 1.2, height: .5, gaps: { E: [[150, 198]] } },
+    plaza: { lamps: [[133.5, 130], [133.5, 216], [34, 132], [104, 133]], pylon: { x: 130, z: 152.8 }, sign: { x: 114.4, z: 140 }, trees: [[8, 131], [8, 215], [8, 175], [30, 131], [30, 215], [108, 131]] },
+    border: { thickness: 1.2, height: .5, gaps: { E: [[128, 218]] } },   // the whole front (east) side is open, paved like the road
     exitZ: 165, exitDistance: 14,
   },
 
@@ -273,8 +272,8 @@ function dealershipGeometry(world = WORLD) {
   const gaps = cfg.border.gaps || {}, bt = cfg.border.thickness, borders = [], seg = (x0, x1, z0, z1) => borders.push({ x0, x1, z0, z1 });
   for (const [a, b] of spanCuts(forecourt.z0, forecourt.z1, gaps.W)) seg(forecourt.x0, forecourt.x0 + bt, a, b);
   for (const [a, b] of spanCuts(forecourt.z0, forecourt.z1, gaps.E)) seg(forecourt.x1 - bt, forecourt.x1, a, b);
-  for (const [a, b] of spanCuts(forecourt.x0 + bt, forecourt.x1 - bt, gaps.N)) seg(a, b, forecourt.z0, forecourt.z0 + bt);
-  for (const [a, b] of spanCuts(forecourt.x0 + bt, forecourt.x1 - bt, gaps.S)) seg(a, b, forecourt.z1 - bt, forecourt.z1);
+  for (const [a, b] of spanCuts(forecourt.x0 + bt, forecourt.x1, gaps.N)) seg(a, b, forecourt.z0, forecourt.z0 + bt);
+  for (const [a, b] of spanCuts(forecourt.x0 + bt, forecourt.x1, gaps.S)) seg(a, b, forecourt.z1 - bt, forecourt.z1);
   const cars = dealershipCars(world);
   const solids = [
     ...walls.map(box => ({ ...box, kind: 'building' })), ...solidsInside.map(box => ({ ...box, kind: 'interior' })),
@@ -375,7 +374,7 @@ function repairGeometry(world = WORLD) {
   const YARD_HALF = { chest: [1.3, .65], charger: [.9, .8], tyres: [1.3, 1.3], drums: [.95, 1.7], hoist: [2.1, 1.4], mechanic: [.7, .7] };
   const yard = (cfg.yard || []).map(item => ({ ...item, ...(item.kind === 'hood-car' || item.kind === 'jack-car' ? carBox(item) : { x0: item.x - YARD_HALF[item.kind][0], x1: item.x + YARD_HALF[item.kind][0], z0: item.z - YARD_HALF[item.kind][1], z1: item.z + YARD_HALF[item.kind][1] }) }));
   const cars = cfg.cars.map(car => ({ ...car, ...carBox(car) }));
-  const pl = cfg.plaza, plaza = [...pl.lamps.map(([x, z]) => small(x, z, .5)), small(pl.pylon.x, pl.pylon.z, 1.3)];
+  const pl = cfg.plaza, plaza = [...pl.lamps.map(([x, z]) => small(x, z, .5)), small(pl.pylon.x, pl.pylon.z, 1.3), small(pl.sign.x, pl.sign.z, .35)];
   const gaps = cfg.border.gaps || {}, bt = cfg.border.thickness, borders = [], seg = (x0, x1, z0, z1) => borders.push({ x0, x1, z0, z1 });
   for (const [a, b] of spanCuts(forecourt.z0, forecourt.z1, gaps.W)) seg(forecourt.x0, forecourt.x0 + bt, a, b);
   for (const [a, b] of spanCuts(forecourt.z0, forecourt.z1, gaps.E)) seg(forecourt.x1 - bt, forecourt.x1, a, b);
@@ -594,7 +593,10 @@ function worldProblems(world = WORLD) {
     }
     for (const lift of [l, repair.liftBusy]) if (lift.x - 3.6 < H.x0 + 8 || lift.x + 3.6 > H.x1 - 12 || lift.z - lift.postOffset - 1.2 < H.z0 + 4 || lift.z + lift.postOffset + 1.2 > H.z1 - 4) problems.push('a hydraulic lift does not fit inside the garage');
     for (const [i, bay] of repair.bays.entries()) { const lift = i === 0 ? l : repair.liftBusy; if (lift.z < bay[0] || lift.z > bay[1]) problems.push(`lift ${i + 1} is not in line with bay ${i + 1}`); }
-    { const lane = { x0: H.x1, x1: f.x1, z0: repair.bays[0][0] - 2, z1: repair.bays[repair.bays.length - 1][1] + 2 }; for (const item of repair.yard) if (overlap(rectFor(item), lane)) problems.push(`a ${item.kind} in the work yard blocks the lane to the bays`); }
+    { const lane = { x0: H.x1, x1: f.x1, z0: repair.bays[0][0] - 2, z1: repair.bays[repair.bays.length - 1][1] + 2 };
+      for (const item of repair.yard) if (item.x0 < H.x0 + REPAIR_WALL || item.x1 > H.x1 - REPAIR_WALL || item.z0 < H.z0 + REPAIR_WALL || item.z1 > H.z1 - REPAIR_WALL) problems.push(`a ${item.kind} of the work in progress is not inside the garage`);
+      for (const car of repair.cars) if (overlap(rectFor(car), lane)) problems.push('a car in the parking lot blocks the lane to the bays');
+      const carWash = { x0: H.x1, x1: f.x1, z0: world.repair.annex.z0 - 1, z1: world.repair.annex.z1 + 1 }; for (const box of [...repair.cars, ...repair.plaza]) if (overlap(rectFor(box), carWash)) problems.push('something stands in front of the car wash'); }
     if (repair.solids.some(box => box.kind !== 'lift-post' && overlap(rectFor(box), { x0: l.x - l.enterRadius, x1: l.x + l.enterRadius, z0: l.z - l.enterRadius, z1: l.z + l.enterRadius }))) problems.push('something stands on the hydraulic lift pad');
     if (2 * l.postOffset - 1.2 < 9) problems.push('the lift posts are too close together (a tank needs room between them)');
     const out = repairExitPose(world);
