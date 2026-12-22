@@ -105,9 +105,9 @@ const VEHICLES = Object.freeze([
     fireCooldownMs: 1800,
     topSpeed: 13,
     turnRate: 2.45,
-    hitRadius: 2.4,
+    hitRadius: 3.0,
     shellScale: 1.05,
-    worldFootprint: { offset: 1.3, radius: 1.55 },
+    worldFootprint: { offset: 1.9, radius: 1.75 },
     boost: { durationMs: 1800, cooldownMs: 6000, speedMultiplier: 1.6 },
     model: 'hoonicorn',   // a 3D model file: hoonicorn.glb (see glbcar.js)
     paint: {
