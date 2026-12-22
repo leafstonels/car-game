@@ -462,7 +462,7 @@ function worldObstacleList(world = WORLD) {
   for (const green of lotGreens(world)) boxes.push({ ...green, kind: 'curb' });   // the kerbed tree beds
   return boxes;
 }
-const WORLD_OBSTACLES = worldObstacleList();
+const WORLD_OBSTACLES = worldObstacleList().concat(roadMedians());   // the main-street medians are solid
 
 // Pushes a car out of anything solid it overlaps and slows it by how head-on the hit was. Returns true if it hit something.
 function resolveWorldCollisions(car, obstacles = WORLD_OBSTACLES) {
@@ -704,13 +704,13 @@ function paintWorldGround(canvas, world = WORLD, ppu = world.texturePixelsPerUni
     if (road.w > road.d) { ctx.fillRect(X(road.x), Z(road.z + 1), S(road.w), S(t)); ctx.fillRect(X(road.x), Z(road.z + road.d - 1 - t), S(road.w), S(t)); }
     else { ctx.fillRect(X(road.x + 1), Z(road.z), S(t), S(road.d)); ctx.fillRect(X(road.x + road.w - 1 - t), Z(road.z), S(t), S(road.d)); }
   }
-  ctx.fillStyle = C.dash;                                               // dashed yellow centre lines (the dashes on the sketch)
-  for (const road of world.roads) {
-    const along = road.w > road.d, from = along ? road.x : road.z, to = along ? road.x + road.w : road.z + road.d, centre = along ? road.z + road.d / 2 : road.x + road.w / 2;
-    for (let p = from + 2; p < to - 3; p += 8) {
-      const mid = p + 2, inJunction = junctions.some(j => along ? (j.h === road && mid > j.x0 - 3 && mid < j.x1 + 3) : (j.v === road && mid > j.z0 - 3 && mid < j.z1 + 3));
-      if (inJunction) continue;
-      if (along) ctx.fillRect(X(p), Z(centre - .2), S(4), S(.4)); else ctx.fillRect(X(centre - .2), Z(p), S(.4), S(4));
+  for (const road of world.roads) {                                     // yellow centre lines and white lane dividers
+    const along = road.w > road.d, from = along ? road.x : road.z, length = along ? road.w : road.d, centre = along ? road.z + road.d / 2 : road.x + road.w / 2;
+    const bar = (p, size, off, thick, colour) => { ctx.fillStyle = colour; if (along) ctx.fillRect(X(p), Z(centre + off - thick / 2), S(size), S(thick)); else ctx.fillRect(X(centre + off - thick / 2), Z(p), S(thick), S(size)); };
+    for (const off of along ? [-2, 2] : [-.4, .4]) bar(from, length, off, .25, C.dash);
+    for (let p = from + 2; p < from + length - 3; p += 7) for (const off of [-6.7, 6.7]) {
+      const mid = p + 1.75, inJunction = junctions.some(j => along ? (j.h === road && mid > j.x0 - 8 && mid < j.x1 + 8) : (j.v === road && mid > j.z0 - 8 && mid < j.z1 + 8));
+      if (!inJunction) bar(p, 3.5, off, .25, C.line);
     }
   }
   for (const j of junctions) fill(j.x0, j.z0, j.x1 - j.x0, j.z1 - j.z0, C.asphalt); // a clean junction: no lines through it
@@ -753,7 +753,30 @@ function makeSign(title, subtitle) {
 }
 
 // The parking lot's kerbed tree beds with a row of trees in each.
+// The planted strip down the middle of each main street, broken at every junction so cars can turn there.
+function roadMedians(world = WORLD) {
+  const out = [];
+  for (const h of world.roads.filter(r => r.w > r.d)) {
+    const crossing = world.roads.filter(v => v.d >= v.w && v.z <= h.z + h.d && v.z + v.d >= h.z).sort((a, b) => a.x - b.x), z = h.z + h.d / 2;
+    let x = h.x;
+    for (const v of [...crossing, { x: h.x + h.w + 8, w: 0 }]) { if (v.x - 8 - x > 6) out.push({ x0: x, x1: v.x - 8, z0: z - 1.5, z1: z + 1.5 }); x = v.x + v.w + 8; }
+  }
+  return out;
+}
+function buildMedians(group) {
+  const trunk = new THREE.CylinderGeometry(.25, .35, 2.2, 6), crown = new THREE.IcosahedronGeometry(1.5, 0);
+  const bark = new THREE.MeshStandardMaterial({ color: '#6b4a2b', roughness: .9 }), leaves = new THREE.MeshStandardMaterial({ color: '#4f8f55', roughness: .9, flatShading: true });
+  for (const m of roadMedians()) {
+    const w = m.x1 - m.x0, cx = (m.x0 + m.x1) / 2, cz = (m.z0 + m.z1) / 2;
+    worldBox(group, [w, .3, 3], '#e4e0d4', [cx, .15, cz], { cast: false });
+    worldBox(group, [w - .8, .06, 2.2], '#6fae52', [cx, .33, cz], { cast: false, roughness: 1 });
+    for (let x = m.x0 + 4; x < m.x1 - 2; x += 11) for (const [geo, mat, y] of [[trunk, bark, 1.4], [crown, leaves, 3.4]]) {
+      const part = new THREE.Mesh(geo, mat); part.position.set(x, y, cz); part.castShadow = true; group.add(part);
+    }
+  }
+}
 function buildLotGreens(group) {
+  buildMedians(group);
   const leaf = ['#4f8f55', '#5a9e58', '#3f7a3a'], trunkMaterial = new THREE.MeshStandardMaterial({ color: '#6b4a2b', roughness: .9 });
   lotGreens().forEach((g, index) => {
     const cx = (g.x0 + g.x1) / 2, cz = (g.z0 + g.z1) / 2;
