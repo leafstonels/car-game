@@ -7,11 +7,12 @@ const CAFE_ORDERS = ['2 iced lattes + cinnamon roll', 'Flat white + banana bread
 const CAFE_TABLES = [[266, 49], [283, 49], [321, 49], [338, 49], [265, 12], [341, 12]];
 const CAFE_CARS = [214, 235, 371, 392].flatMap((x, c) => [0, 1, 2, 3, 4, 5, 6, 7, 8].filter(i => !((x === 235 || x === 371) && (i === 3 || i === 4))).map(i => ({ x, z: 8 + i * 6.5, full: (i + c) % 3 !== 0, colour: ['#e0b83a', '#4aa36a', '#7a5ac8', '#d9d9d9', '#303a46', '#e07a3a', '#3a7ad9', '#c24d6a'][(i * 3 + c) % 8] })));
 const CAFE_FENCES = [[210, 239, 64, 65], [368, 396, 64, 65]];
-const CAFE_CURBS = [[217, 383, 92, 93], [209, 210, 86, 92], [396, 397, 86, 92], [209, 210, 5, 74], [396, 397, 5, 74], [206, 400, 4, 5]];
+const CAFE_CURBS = [[217, 383, 92, 93], [209, 210, 5, 74], [396, 397, 5, 74], [209, 397, 4, 5]];   // straight kerbs: the front (garden), the two sides, the back (all end exactly on each other's corners)
+const CAFE_BEND = [[206, 1], [400, -1]].map(([edge, dir]) => Array.from({ length: 13 }, (_, i) => { const t = i / 12, u = 3.5 + 7.5 * t * t; return [edge + dir * u, 86 + 6.5 * t * (2 - t)]; }));   // the curved kerb at each end of the garden (outer edge x 206 / 400): points along its centre line
 function cafeSolids() {
   const b = (x0, x1, z0, z1, kind = 'building') => ({ x0, x1, z0, z1, kind });
   return [b(255, 352, 5, 6), b(255, 256, 6, 20), b(255, 256, 38, 64), b(351, 352, 6, 20), b(351, 352, 38, 64), b(256, 351, 64, 65), b(278, 328, 6, 14),
-    ...CAFE_FENCES.map(f => b(...f)), ...CAFE_CURBS.map(f => b(...f, 'curb')), b(217, 383, 87, 92), b(290, 314, 57, 64), ...CAFE_TABLES.map(([x, z]) => b(x - 4, x + 4, z - 1.2, z + 1.2)),
+    ...CAFE_FENCES.map(f => b(...f)), ...CAFE_CURBS.map(f => b(...f, 'curb')), ...CAFE_BEND.flatMap(pts => pts.slice(1).map((q, i) => { const p = pts[i]; return b(Math.min(p[0], q[0]) - .5, Math.max(p[0], q[0]) + .5, Math.min(p[1], q[1]) - .5, Math.max(p[1], q[1]) + .5, 'curb'); })), b(217, 383, 87, 92), b(290, 314, 57, 64), ...CAFE_TABLES.map(([x, z]) => b(x - 4, x + 4, z - 1.2, z + 1.2)),
     ...CAFE_CARS.filter(c => c.full).map(c => b(c.x - 2.85, c.x + 2.85, c.z - 1.75, c.z + 1.75, 'parked-car'))];
 }
 let cafeJob = null, cafeMenu = null, cafeLock = false, cafeMark = null, cafeArrow = null, cafeUi = null;
@@ -25,7 +26,7 @@ function buildCafe(g) {
   const bush = (x, z, r) => { round(r * .5, r * .8, '#b5654a', x, r * .4, z, r * .65); round(r, r * 1.3, '#4f8f55', x, r * 1.4, z, r * .2); };
   const wall = '#e9d8be', wood = '#6b4329', walk = '#d9c3a5', city = '#cfd1d4';
   // ground: sidewalk all round the property, one lane, a garden, the street sidewalk
-  box(206, 400, 0, 5, 0, .14, city); box(206, 210, 5, 74, 0, .14, city); box(396, 400, 5, 74, 0, .14, city); box(206, 400, 93, 98, 0, .14, city);
+  box(206, 400, 0, 5, 0, .14, city); box(206, 210, 5, 74, 0, .14, city); box(396, 400, 5, 74, 0, .14, city); box(217, 383, 93, 98, 0, .14, city);
   for (const [a, c, d, e] of CAFE_CURBS) box(a, c, d, e, 0, .5, '#e4e0d4');
   for (const [a, c] of [[210, 239], [255, 290], [314, 352], [368, 396]]) box(a, c, 65, 74, 0, .14, walk);
   box(206, 400, 74, 86, 0, .04, '#3a4047'); box(206, 400, 86, 93, 0, .08, '#6fae52');
@@ -36,7 +37,7 @@ function buildCafe(g) {
   for (const [a, c, d, e] of CAFE_FENCES) { box(a, c, d - .3, e + .3, 0, 1, '#3f7a3a'); for (let x = a + .8; x < c; x += 1.5) round(1, 1.1, x % 3 < 1.5 ? '#4f8f55' : '#5a9e58', x, 1.5, 64.5, .35); }
   for (const [edge, dir] of [[206, 1], [400, -1]]) { const at = (u, z) => [edge + dir * u, z], shape = new THREE.Shape();
     shape.moveTo(...at(0, 86)); shape.lineTo(...at(4, 86)); shape.quadraticCurveTo(...at(4, 93), ...at(11, 93)); shape.lineTo(...at(11, 98)); shape.lineTo(...at(0, 98));
-    mesh(new THREE.ShapeGeometry(shape), city, 0, .15, 0).rotation.x = Math.PI / 2;
+    mesh(new THREE.ShapeGeometry(shape), city, 0, .14, 0).rotation.x = Math.PI / 2;
     const bend = new THREE.QuadraticBezierCurve(new THREE.Vector2(...at(3.5, 86)), new THREE.Vector2(...at(3.5, 92.5)), new THREE.Vector2(...at(11, 92.5)));
     const pts = bend.getPoints(10); for (let i = 0; i < 10; i++) { const p = pts[i], q = pts[i + 1], kerb = worldBox(g, [p.distanceTo(q) + .2, .5, 1], '#e4e0d4', [(p.x + q.x) / 2, .25, (p.y + q.y) / 2], { cast: false }); kerb.rotation.y = -Math.atan2(q.y - p.y, q.x - p.x); } }
   for (const car of CAFE_CARS) { for (const e of [-3.25, 3.25]) box(car.x - 3, car.x + 3, car.z + e - .1, car.z + e + .1, .04, .01, '#f4f4f0');
