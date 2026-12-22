@@ -450,11 +450,11 @@ function worldObstacleList(world = WORLD) {
   const lot = blockById(world.lot.block, world), L = buildingRect(lot, world);
   const gaps = (face) => world.gates.filter(gate => gate.block === lot.id && gate.face === face).map(gate => gatePoint(gate, world).z)
     .map(z => [z - world.lot.gateWidth / 2, z + world.lot.gateWidth / 2]).sort((a, b) => a[0] - b[0]);
-  boxes.push({ x0: L.x0, x1: L.x1, z0: L.z0, z1: L.z0 + thick, kind: 'lot-wall' }, { x0: L.x0, x1: L.x1, z0: L.z1 - thick, z1: L.z1, kind: 'lot-wall' });
-  for (const [face, x0, x1] of [['W', L.x0, L.x0 + thick], ['E', L.x1 - thick, L.x1]]) {
-    let from = L.z0 + thick;
+  const walk = world.lot.sidewalk;   // the kerb sits on the INNER edge of the sidewalk (the north and south edges are kerbed by the tree beds)
+  for (const [face, x0, x1] of [['W', L.x0 + walk - thick, L.x0 + walk], ['E', L.x1 - walk, L.x1 - walk + thick]]) {
+    let from = L.z0 + walk;
     for (const [a, b] of gaps(face)) { if (a > from) boxes.push({ x0, x1, z0: from, z1: a, kind: 'lot-wall' }); from = b; }
-    if (L.z1 - thick > from) boxes.push({ x0, x1, z0: from, z1: L.z1 - thick, kind: 'lot-wall' });
+    if (L.z1 - walk > from) boxes.push({ x0, x1, z0: from, z1: L.z1 - walk, kind: 'lot-wall' });
   }
   boxes.push({ x0: -4, x1: W + 4, z0: -4, z1: 0, kind: 'boundary' }, { x0: -4, x1: W + 4, z0: D, z1: D + 4, kind: 'boundary' },
              { x0: -4, x1: 0, z0: -4, z1: D + 4, kind: 'boundary' }, { x0: W, x1: W + 4, z0: -4, z1: D + 4, kind: 'boundary' });
