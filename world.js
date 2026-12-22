@@ -881,6 +881,7 @@ function worldFrame(dt) {
   resolveWorldCollisions(car);
   car.x = worldClamp(car.x, 1, WORLD.width - 1); car.z = worldClamp(car.z, 1, WORLD.depth - 1);
   const model = carModels.p1; model.position.set(car.x, car.y || 0, car.z); model.rotation.y = car.angle;
+  if (model.userData.wheels) glbCarAnimate(model, car.speed, dt);   // spinning and steering wheels (glbcar.js)
   const flame = model.userData.flame; if (flame) { const boosting = Date.now() < (car.boostUntil || 0); flame.visible = boosting; if (boosting) flame.scale.y = .8 + Math.random() * .4; }
   followLocalCar(dt); followSun(car); updateWorldHud(car);
   if (typeof cafeFrame === 'function') cafeFrame(car);
