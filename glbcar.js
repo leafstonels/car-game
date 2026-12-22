@@ -38,22 +38,42 @@ function parseGlbCar(buffer) {
     if (mat.userData.body) mat.map = null;   // the factory livery is nearly black: the body is plain paint so it can be recoloured
     return mat;
   });
-  const root = new THREE.Group();
-  for (const mesh of json.meshes) for (const p of mesh.primitives) {
+  const makePart = p => {
     const geo = new THREE.BufferGeometry(), at = p.attributes;
     for (const [name, key] of [['position', 'POSITION'], ['normal', 'NORMAL'], ['uv', 'TEXCOORD_0']]) if (at[key] !== undefined) { const r = read(at[key]); geo.setAttribute(name, new THREE.BufferAttribute(r.array, r.size)); }
     if (p.indices !== undefined) geo.setIndex(new THREE.BufferAttribute(read(p.indices).array, 1));
     if (!at.NORMAL) geo.computeVertexNormals();
-    const part = new THREE.Mesh(geo, materials[p.material] || new THREE.MeshStandardMaterial()); part.castShadow = !part.material.transparent; root.add(part);
+    const part = new THREE.Mesh(geo, materials[p.material] || new THREE.MeshStandardMaterial()); part.castShadow = !part.material.transparent; return part;
+  };
+  const root = new THREE.Group();
+  for (const node of json.nodes) {
+    if (node.mesh === undefined) continue;
+    if (node.name && node.name.startsWith('wheel_')) {   // a wheel: an outer group that steers (y) holding an inner group that spins (x)
+      const wheel = new THREE.Group(), spin = new THREE.Group(); wheel.name = node.name; spin.name = 'spin'; wheel.position.fromArray(node.translation || [0, 0, 0]); wheel.add(spin);
+      for (const p of json.meshes[node.mesh].primitives) spin.add(makePart(p));
+      root.add(wheel);
+    } else for (const p of json.meshes[node.mesh].primitives) root.add(makePart(p));
   }
   return root;
+}
+// Spins the wheels with the car's speed and turns the front pair into the corner. Call every frame with the car's model, its speed (units per second) and the frame time.
+function glbCarAnimate(model, speed, dt) {
+  const wheels = model.userData.wheels; if (!wheels || !(dt > 0)) return;
+  const u = model.userData; let turn = 0;
+  if (u.lastYaw !== undefined) { const d = model.rotation.y - u.lastYaw; turn = Math.atan2(Math.sin(d), Math.cos(d)) / dt; }
+  u.lastYaw = model.rotation.y;
+  const target = Math.max(-.5, Math.min(.5, turn * (speed >= 0 ? .2 : -.2)));
+  u.steer = (u.steer || 0) + (target - (u.steer || 0)) * Math.min(1, dt * 12);
+  u.spin = ((u.spin || 0) + speed * dt / wheels.radius) % (Math.PI * 2);
+  for (const w of wheels.all) { w.spin.rotation.x = u.spin; if (w.front) w.node.rotation.y = u.steer; }
 }
 function glbCarSpec({ url, labelHeight, rearZ }) {
   let template = null, started = false; const waiting = [];
   const fill = (group, paint) => {   // put a copy of the model in `group`, its own body material painted
     const car = template.clone();
     car.traverse(part => { if (part.isMesh && part.material.userData.body) { part.material = part.material.clone(); part.material.color.set(paint.body); } });
-    group.add(car); return car;
+    const all = []; car.traverse(o => { if (o.name && o.name.startsWith('wheel_')) all.push({ node: o, spin: o.children[0], front: o.name.endsWith('F') }); });
+    car.userData.wheels = group.userData.wheels = { all, radius: .57 }; group.add(car); return car;
   };
   const load = () => {
     if (started) return; started = true;
