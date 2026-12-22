@@ -633,6 +633,7 @@ function addCylinder(group, [radius, length, segments = 14], mat, position, rota
   mesh.position.set(...position); mesh.rotation.set(...rotation); mesh.castShadow = true; group.add(mesh); return mesh;
 }
 const VEHICLE_MODELS = {
+  hoonicorn: glbCarSpec({ url: 'hoonicorn.glb?v=1', labelHeight: 3.3, rearZ: -3.1 }),   // a .glb model file (glbcar.js)
   car: {
     labelHeight: 3.25, rearZ: -2.65,
     build(group, paint) {
