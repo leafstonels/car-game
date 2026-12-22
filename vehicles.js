@@ -96,4 +96,23 @@ const VEHICLES = Object.freeze([
       p2: { body: '#ff6b6b', accent: '#ffe0e0' },
     },
   },
+  {
+    id: 'hoonicorn',
+    name: 'HOONICORN',
+    description: 'A loud, fast drift monster with a built-in nitro.',
+    maxHealth: 130,
+    damage: 25,
+    fireCooldownMs: 1800,
+    topSpeed: 13,
+    turnRate: 2.45,
+    hitRadius: 2.4,
+    shellScale: 1.05,
+    worldFootprint: { offset: 1.3, radius: 1.55 },
+    boost: { durationMs: 1800, cooldownMs: 6000, speedMultiplier: 1.6 },
+    model: 'hoonicorn',   // a 3D model file: hoonicorn.glb (see glbcar.js)
+    paint: {
+      p1: { body: '#25282a', accent: '#9aa4ad' },
+      p2: { body: '#d4452e', accent: '#f1b0a8' },
+    },
+  },
 ]);
