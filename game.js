@@ -632,6 +632,13 @@ function addCylinder(group, [radius, length, segments = 14], mat, position, rota
   const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, segments), mat);
   mesh.position.set(...position); mesh.rotation.set(...rotation); mesh.castShadow = true; group.add(mesh); return mesh;
 }
+// A box-car wheel that can spin and steer (animated by glbCarAnimate). The five-sided hubcap makes the spin visible.
+function addWheel(group, radius, width, mat, x, z) {
+  const node = new THREE.Group(), spin = new THREE.Group(); node.position.set(x, radius, z); node.add(spin); group.add(node);
+  addCylinder(spin, [radius, width], mat, [0, 0, 0], [0, 0, Math.PI / 2]);
+  addCylinder(spin, [radius * .55, .08, 5], material('#c3ccd4', { metalness: .6, roughness: .35 }), [Math.sign(x) * (width / 2 + .03), 0, 0], [0, 0, Math.PI / 2]);
+  (group.userData.wheels ||= { all: [], radius }).all.push({ node, spin, front: z > 0 });
+}
 const VEHICLE_MODELS = {
   hoonicorn: glbCarSpec({ url: 'hoonicorn.glb?v=2', labelHeight: 4.3, rearZ: -4.0 }),   // a .glb model file (glbcar.js)
   car: {
@@ -642,7 +649,7 @@ const VEHICLE_MODELS = {
       addBox(group, [2.8, .2, 1.35], material('#151c24', { roughness: .4 }), [0, 1.12, 1.35]);                                // hood
       addBox(group, [2.46, .78, 2.32], material(paint.accent, { metalness: .15, roughness: .08 }), [0, 1.43, -.25]);          // cabin
       for (const z of [-2.68, 2.68]) addBox(group, [3.28, .26, .28], dark, [0, .48, z]);                                      // bumpers
-      for (const [x, z] of [[-1.66, -1.62], [1.66, -1.62], [-1.66, 1.62], [1.66, 1.62]]) addCylinder(group, [.55, .42], tire, [x, .55, z], [0, 0, Math.PI / 2]); // wheels
+      for (const [x, z] of [[-1.66, -1.62], [1.66, -1.62], [-1.66, 1.62], [1.66, 1.62]]) addWheel(group, .55, .42, tire, x, z); // wheels
     },
   },
   tank: {
@@ -676,7 +683,7 @@ const VEHICLE_MODELS = {
       addBox(group, [2.3, .55, .12], glass, [0, 1.25, .5], -.5);                                                               // windshield, leaning back
       addBox(group, [2.6, .12, .7], trim, [0, 1.45, -2.45]);                                                                   // rear wing
       for (const x of [-.9, .9]) addBox(group, [.1, .55, .1], dark, [x, 1.15, -2.4]);                                          // wing struts
-      for (const [x, z] of [[-1.58, -1.7], [1.58, -1.7], [-1.58, 1.7], [1.58, 1.7]]) addCylinder(group, [.58, .5], dark, [x, .58, z], [0, 0, Math.PI / 2]); // wheels
+      for (const [x, z] of [[-1.58, -1.7], [1.58, -1.7], [-1.58, 1.7], [1.58, 1.7]]) addWheel(group, .58, .5, dark, x, z); // wheels
     },
   },
 };
