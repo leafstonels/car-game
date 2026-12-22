@@ -633,7 +633,7 @@ function addCylinder(group, [radius, length, segments = 14], mat, position, rota
   mesh.position.set(...position); mesh.rotation.set(...rotation); mesh.castShadow = true; group.add(mesh); return mesh;
 }
 const VEHICLE_MODELS = {
-  hoonicorn: glbCarSpec({ url: 'hoonicorn.glb?v=1', labelHeight: 3.3, rearZ: -3.1 }),   // a .glb model file (glbcar.js)
+  hoonicorn: glbCarSpec({ url: 'hoonicorn.glb?v=2', labelHeight: 4.3, rearZ: -4.0 }),   // a .glb model file (glbcar.js)
   car: {
     labelHeight: 3.25, rearZ: -2.65,
     build(group, paint) {
@@ -1427,6 +1427,7 @@ function gameLoop(now) {
     ensureCarModel(key, car);
     const pose = displayPose(key), model = carModels[key];
     model.position.set(pose.x, pose.y || 0, pose.z); model.rotation.y = pose.angle;
+    if (model.userData.wheels) glbCarAnimate(model, pose.speed, dt);   // spinning and steering wheels (glbcar.js)
     const flame = model.userData.flame; // boosting is recognised by speed, so the rival's boost shows on your screen too
     if (flame) { const boosting = pose.speed > vehicleOf(car).topSpeed * 1.15; flame.visible = boosting; if (boosting) flame.scale.y = .8 + Math.random() * .4; }
   }
