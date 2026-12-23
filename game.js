@@ -640,7 +640,7 @@ function addWheel(group, radius, width, mat, x, z) {
   (group.userData.wheels ||= { all: [], radius }).all.push({ node, spin, front: z > 0 });
 }
 const VEHICLE_MODELS = {
-  hoonicorn: glbCarSpec({ url: 'hoonicorn.glb?v=2', labelHeight: 4.3, rearZ: -4.0 }),   // a .glb model file (glbcar.js)
+  car130: glbCarSpec({ url: '130.glb', labelHeight: 3.4, rearZ: -3.1, length: 6.2, bytes: 2879728 }),   // a .glb model file (glbcar.js)
   car: {
     labelHeight: 3.25, rearZ: -2.65,
     build(group, paint) {
