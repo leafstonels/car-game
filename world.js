@@ -707,7 +707,12 @@ function paintWorldGround(canvas, world = WORLD, ppu = world.texturePixelsPerUni
   for (const road of world.roads) {                                     // yellow centre lines and white lane dividers
     const along = road.w > road.d, from = along ? road.x : road.z, length = along ? road.w : road.d, centre = along ? road.z + road.d / 2 : road.x + road.w / 2;
     const bar = (p, size, off, thick, colour) => { ctx.fillStyle = colour; if (along) ctx.fillRect(X(p), Z(centre + off - thick / 2), S(size), S(thick)); else ctx.fillRect(X(centre + off - thick / 2), Z(p), S(thick), S(size)); };
-    for (const off of along ? [-2, 2] : [-.4, .4]) bar(from, length, off, .25, C.dash);
+    const cuts = junctions.filter(j => (along ? j.h : j.v) === road).map(j => along ? [j.x0 - 7, j.x1 + 7] : [j.z0 - 7, j.z1 + 7]).sort((a, b) => a[0] - b[0]);
+    let start = from;
+    for (const [c0, c1] of [...cuts, [from + length, from + length]]) {
+      if (c0 > start) for (const off of along ? [-2, 2] : [-.4, .4]) bar(start, c0 - start, off, .25, along ? C.line : C.dash);   // white beside the medians, double yellow on the avenues
+      start = Math.max(start, c1);
+    }
     for (let p = from + 2; p < from + length - 3; p += 7) for (const off of [-6.7, 6.7]) {
       const mid = p + 1.75, inJunction = junctions.some(j => along ? (j.h === road && mid > j.x0 - 8 && mid < j.x1 + 8) : (j.v === road && mid > j.z0 - 8 && mid < j.z1 + 8));
       if (!inJunction) bar(p, 3.5, off, .25, C.line);
@@ -720,10 +725,14 @@ function paintWorldGround(canvas, world = WORLD, ppu = world.texturePixelsPerUni
     else for (let x = x0 + .6; x < x1 - .5; x += 1.8) ctx.fillRect(X(x), Z(z0), S(.9), S(z1 - z0));
   };
   for (const j of junctions) {
-    if (j.v.z < j.z0 - eps) zebra(j.x0, j.z0 - 6.5, j.x1, j.z0 - 3, false);
-    if (j.v.z + j.v.d > j.z1 + eps) zebra(j.x0, j.z1 + 3, j.x1, j.z1 + 6.5, false);
-    if (j.h.x < j.x0 - eps) zebra(j.x0 - 6.5, j.z0, j.x0 - 3, j.z1, true);
-    if (j.h.x + j.h.w > j.x1 + eps) zebra(j.x1 + 3, j.z0, j.x1 + 6.5, j.z1, true);
+    const vx = (j.x0 + j.x1) / 2, hz = (j.z0 + j.z1) / 2, half = (j.x1 - j.x0) / 2 - 1, side = (j.z1 - j.z0) / 2 - 2.5;
+    const stop = (x, z, w, d) => { ctx.fillStyle = C.line; ctx.fillRect(X(x), Z(z), S(w), S(d)); };
+    if (j.v.z < j.z0 - eps) { zebra(j.x0, j.z0 - 6.5, j.x1, j.z0 - 3, false); stop(j.x0 + 1, j.z0 - 7.8, half, .6); }
+    if (j.v.z + j.v.d > j.z1 + eps) { zebra(j.x0, j.z1 + 3, j.x1, j.z1 + 6.5, false); stop(vx, j.z1 + 7.2, half, .6); }
+    const before = junctions.find(k => k.h === j.h && k.x1 <= j.x0 && j.x0 - k.x1 < 16), after = junctions.find(k => k.h === j.h && k.x0 >= j.x1 && k.x0 - j.x1 < 16);
+    if (before) { const mid = (before.x1 + j.x0) / 2; zebra(mid - 1.75, j.z0, mid + 1.75, j.z1, true); }
+    else if (j.h.x < j.x0 - eps) { zebra(j.x0 - 6.5, j.z0, j.x0 - 3, j.z1, true); stop(j.x0 - 7.8, hz + 1.5, .6, side); }
+    if (!after && j.h.x + j.h.w > j.x1 + eps) { zebra(j.x1 + 3, j.z0, j.x1 + 6.5, j.z1, true); stop(j.x1 + 7.2, j.z0 + 1.3, .6, side); }
   }
 
   paintLotGround(ctx, X, Z, S, world, C);
