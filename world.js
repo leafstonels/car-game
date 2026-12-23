@@ -730,7 +730,7 @@ function paintWorldGround(canvas, world = WORLD, ppu = world.texturePixelsPerUni
     if (j.v.z < j.z0 - eps) { zebra(j.x0, j.z0 - 6.5, j.x1, j.z0 - 3, false); stop(j.x0 + 1, j.z0 - 7.8, half, .6); }
     if (j.v.z + j.v.d > j.z1 + eps) { zebra(j.x0, j.z1 + 3, j.x1, j.z1 + 6.5, false); stop(vx, j.z1 + 7.2, half, .6); }
     const before = junctions.find(k => k.h === j.h && k.x1 <= j.x0 && j.x0 - k.x1 < 16), after = junctions.find(k => k.h === j.h && k.x0 >= j.x1 && k.x0 - j.x1 < 16);
-    if (before) { const mid = (before.x1 + j.x0) / 2; zebra(mid - 1.75, j.z0, mid + 1.75, j.z1, true); }
+    if (before) { /* junctions this close get no crossing between them */ }
     else if (j.h.x < j.x0 - eps) { zebra(j.x0 - 6.5, j.z0, j.x0 - 3, j.z1, true); stop(j.x0 - 7.8, hz + 1.5, .6, side); }
     if (!after && j.h.x + j.h.w > j.x1 + eps) { zebra(j.x1 + 3, j.z0, j.x1 + 6.5, j.z1, true); stop(j.x1 + 7.2, j.z0 + 1.3, .6, side); }
   }
