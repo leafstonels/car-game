@@ -115,4 +115,28 @@ const VEHICLES = Object.freeze([
       p2: { body: '#d4452e', accent: '#f1b0a8' },
     },
   },
+  {
+    id: 'pantera', name: 'PANTERA', description: 'A wedge-shaped classic: quick and tough.',
+    maxHealth: 130, damage: 25, fireCooldownMs: 1700, topSpeed: 13.5, turnRate: 2.35, hitRadius: 2.4, shellScale: 1.05,
+    worldFootprint: { offset: 1.1, radius: 1.5 },
+    boost: { durationMs: 1800, cooldownMs: 6000, speedMultiplier: 1.6 },
+    model: 'pantera',
+    paint: { p1: { body: '#e8830c', accent: '#c9efff' }, p2: { body: '#d4452e', accent: '#f1b0a8' } },
+  },
+  {
+    id: 'e46', name: 'E46 SEDAN', description: 'Sharp steering and quick guns.',
+    maxHealth: 140, damage: 25, fireCooldownMs: 1500, topSpeed: 12, turnRate: 2.6, hitRadius: 2.4, shellScale: 1.05,
+    worldFootprint: { offset: 1.1, radius: 1.5 },
+    boost: { durationMs: 1800, cooldownMs: 6000, speedMultiplier: 1.6 },
+    model: 'e46',
+    paint: { p1: { body: '#2e63b8', accent: '#c9efff' }, p2: { body: '#d4452e', accent: '#f1b0a8' } },
+  },
+  {
+    id: 'whiplash', name: 'WHIPLASH', description: 'The fastest of the lot, but fragile.',
+    maxHealth: 110, damage: 25, fireCooldownMs: 1400, topSpeed: 14, turnRate: 2.5, hitRadius: 2.4, shellScale: 1.05,
+    worldFootprint: { offset: 1.1, radius: 1.5 },
+    boost: { durationMs: 1800, cooldownMs: 6000, speedMultiplier: 1.6 },
+    model: 'whiplash',
+    paint: { p1: { body: '#c9302c', accent: '#c9efff' }, p2: { body: '#d4452e', accent: '#f1b0a8' } },
+  },
 ]);
