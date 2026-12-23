@@ -129,7 +129,7 @@ function glbCarSpec({ url, labelHeight, rearZ, length, bytes }) {
   };
   load();   // straight away, behind the loading screen
   return {
-    labelHeight, rearZ,
+    labelHeight, rearZ, glb: true,
     build(group, paint) {
       if (template) { fill(group, paint); return; }
       const placeholder = new THREE.Group(); VEHICLE_MODELS.car.build(placeholder, paint); group.add(placeholder);   // a box car until the file arrives
