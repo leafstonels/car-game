@@ -8,7 +8,23 @@
  *
  * The model downloads once in the background. Until it has arrived a plain box car is shown in its place, then swapped.
  */
-function parseGlbCar(buffer, length) {
+// Triangles of parts that are loose (unjoined) and look like a wheel: round in side view, on the ground, out at the side.
+function looseWheels(part, carBox) {
+  const geo = part.geometry, pos = geo.attributes.position, idx = geo.index ? geo.index.array : [...Array(pos.count).keys()], parent = [], ids = new Map();
+  const find = i => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  const at = v => { const key = `${pos.getX(v).toFixed(3)},${pos.getY(v).toFixed(3)},${pos.getZ(v).toFixed(3)}`; if (!ids.has(key)) { parent.push(ids.size); ids.set(key, ids.size); } return ids.get(key); };
+  const tris = [], size = carBox.getSize(new THREE.Vector3()), groups = new Map();
+  for (let i = 0; i < idx.length; i += 3) { const t = [idx[i], idx[i + 1], idx[i + 2]], c = t.map(at); parent[find(c[1])] = find(c[0]); parent[find(c[2])] = find(c[0]); tris.push({ t, first: c[0] }); }
+  for (const { t, first } of tris) { const r = find(first); if (!groups.has(r)) groups.set(r, { list: [], box: new THREE.Box3() }); const g = groups.get(r); g.list.push(...t); for (const v of t) g.box.expandByPoint(new THREE.Vector3().fromBufferAttribute(pos, v)); }
+  const wheel = [], body = [];
+  for (const { list, box } of groups.values()) {
+    const s = box.getSize(new THREE.Vector3()), m = box.getCenter(new THREE.Vector3());
+    const round = Math.abs(s.y - s.z) < s.y * .15 && s.y > size.y * .25 && box.min.y < carBox.min.y + size.y * .1 && Math.abs(m.x) > size.x * .25;
+    for (const v of list) (round ? wheel : body).push(v);
+  }
+  return [wheel, body].map(list => { if (!list.length) return null; const piece = new THREE.BufferGeometry(); for (const n in geo.attributes) piece.setAttribute(n, geo.attributes[n]); piece.setIndex(list); return new THREE.Mesh(piece, part.material); });
+}
+function parseGlbCar(buffer, { length, yaw = 0, paintName = '', wheelMaterials = [], wheelNodes = '', loose = false, skip = [] }) {
   const view = new DataView(buffer);
   if (view.getUint32(0, true) !== 0x46546C67) throw new Error('not a glb file');
   const jsonLength = view.getUint32(12, true), json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, jsonLength)));
@@ -34,7 +50,7 @@ function parseGlbCar(buffer, length) {
     mat.color.setRGB(f[0], f[1], f[2], THREE.LinearSRGBColorSpace);
     if (pbr.baseColorTexture) mat.map = textures[pbr.baseColorTexture.index];
     if (blend || m.doubleSided) mat.side = THREE.DoubleSide;
-    mat.name = m.name || ''; mat.userData.body = mat.name === 'body';
+    mat.name = m.name || ''; mat.userData.body = !!paintName && mat.name === paintName;
     if (mat.userData.body) mat.map = null;   // plain paint, so it can be recoloured
     return mat;
   });
@@ -46,27 +62,34 @@ function parseGlbCar(buffer, length) {
     const part = new THREE.Mesh(geo, materials[p.material] || new THREE.MeshStandardMaterial()); part.castShadow = !part.material.transparent; return part;
   };
   // Place every part by its node's transform, then size the car: `length` game units long, centred, wheels on y = 0.
-  const parts = [], box = new THREE.Box3();
-  const visit = (index, parent) => {
+  const parts = [], box = new THREE.Box3(), turn = new THREE.Matrix4().makeRotationY(yaw);
+  const visit = (index, parent, path) => {
     const node = json.nodes[index], local = new THREE.Matrix4();
     if (node.matrix) local.fromArray(node.matrix);
     else local.compose(new THREE.Vector3(...(node.translation || [0, 0, 0])), new THREE.Quaternion(...(node.rotation || [0, 0, 0, 1])), new THREE.Vector3(...(node.scale || [1, 1, 1])));
     const world = parent.clone().multiply(local);
+    path += '/' + (node.name || '');
     if (node.mesh !== undefined && !(node.name || '').startsWith('color_')) for (const p of json.meshes[node.mesh].primitives) {   // color_*: the author's paint swatches
-      const part = makePart(p); part.geometry.applyMatrix4(world); part.geometry.computeBoundingBox(); box.union(part.geometry.boundingBox); parts.push(part);
+      const part = makePart(p); if (skip.includes(part.material.name)) continue;
+      part.userData.path = path; part.geometry.applyMatrix4(turn.clone().multiply(world)); part.geometry.computeBoundingBox(); box.union(part.geometry.boundingBox); parts.push(part);
     }
-    for (const child of node.children || []) visit(child, world);
+    for (const child of node.children || []) visit(child, world, path);
   };
-  for (const index of json.scenes[json.scene || 0].nodes) visit(index, new THREE.Matrix4());
+  for (const index of json.scenes[json.scene || 0].nodes) visit(index, new THREE.Matrix4(), '');
   const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3()), k = length / size.z;
   const fit = new THREE.Matrix4().makeScale(k, k, k).multiply(new THREE.Matrix4().makeTranslation(-mid.x, -box.min.y, -mid.z));
   for (const part of parts) { part.geometry.applyMatrix4(fit); part.geometry.computeBoundingBox(); }
   // The four wheels are one mesh in the file: split their triangles by corner so each can spin and steer (the file is untouched).
-  const root = new THREE.Group(), isWheel = part => ['tire', 'w_chrome', 'w_gold'].includes(part.material.name);
-  const tyre = parts.find(part => part.material.name === 'tire'), axleMid = tyre.geometry.boundingBox.getCenter(new THREE.Vector3()).z;
-  const corners = {};
+  const root = new THREE.Group(), carBox = new THREE.Box3(), wheels = [], wheelBox = new THREE.Box3();
+  for (const part of parts) carBox.union(part.geometry.boundingBox);
   for (const part of parts) {
-    if (!isWheel(part)) { root.add(part); continue; }
+    if (wheelMaterials.includes(part.material.name) || (wheelNodes && part.userData.path.includes('/' + wheelNodes))) { wheels.push(part); continue; }
+    if (!loose) { root.add(part); continue; }
+    const [wheel, body] = looseWheels(part, carBox); if (wheel) wheels.push(wheel); if (body) { body.castShadow = part.castShadow; root.add(body); }
+  }
+  for (const part of wheels) { const p = part.geometry.attributes.position, v = new THREE.Vector3(); for (const i of part.geometry.index ? part.geometry.index.array : Array(p.count).keys()) wheelBox.expandByPoint(v.fromBufferAttribute(p, i)); }
+  const axleMid = wheelBox.getCenter(new THREE.Vector3()).z, corners = {};
+  for (const part of wheels) {
     const geo = part.geometry, pos = geo.attributes.position, idx = geo.index ? geo.index.array : [...Array(pos.count).keys()], split = {};
     for (let i = 0; i < idx.length; i += 3) {
       const t = [idx[i], idx[i + 1], idx[i + 2]], x = t.reduce((a, v) => a + pos.getX(v), 0), z = t.reduce((a, v) => a + pos.getZ(v), 0) / 3;
@@ -78,8 +101,8 @@ function parseGlbCar(buffer, length) {
     }
   }
   for (const [corner, meshes] of Object.entries(corners)) {
-    const tyreMesh = meshes.find(m => m.material.name === 'tire') || meshes[0], p = tyreMesh.geometry.attributes.position, around = new THREE.Box3(), v = new THREE.Vector3();
-    for (const i of tyreMesh.geometry.index.array) around.expandByPoint(v.fromBufferAttribute(p, i));
+    const around = new THREE.Box3(), v = new THREE.Vector3();
+    for (const m of meshes) for (const i of m.geometry.index.array) around.expandByPoint(v.fromBufferAttribute(m.geometry.attributes.position, i));
     const hub = around.getCenter(new THREE.Vector3()), wheel = new THREE.Group(), spin = new THREE.Group();
     wheel.name = 'wheel_' + corner; wheel.position.copy(hub); wheel.add(spin); root.userData.radius = (around.max.y - around.min.y) / 2;
     for (const mesh of meshes) { mesh.position.copy(hub).negate(); mesh.castShadow = true; spin.add(mesh); }
@@ -98,16 +121,21 @@ function glbCarAnimate(model, speed, dt) {
   u.spin = ((u.spin || 0) + speed * dt / wheels.radius) % (Math.PI * 2);
   for (const w of wheels.all) { w.spin.rotation.x = u.spin; if (w.front) w.node.rotation.y = u.steer; }
 }
-// A full-screen loading card shown while the car model downloads (the file is used as it is, uncompressed).
-function loadingScreen() {
-  const veil = document.createElement('div');
-  veil.style.cssText = 'position:fixed;inset:0;z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#10151f;color:#fff;font:800 20px Arial';
-  veil.innerHTML = '<div>ROAD RUMBLE</div><div style="width:220px;height:10px;border-radius:5px;background:#ffffff30;overflow:hidden"><div style="width:0;height:100%;background:#ffd23f"></div></div><small>Loading cars…</small>';
-  document.body.append(veil); const bar = veil.querySelector('div div');
-  const done = () => veil.remove(); setTimeout(done, 25000);   // never lock anyone out on a bad connection
-  return { done, progress: f => { bar.style.width = `${Math.min(100, f * 100)}%`; } };
+// One full-screen loading card for all the car models (the files are used as they are, uncompressed).
+let carScreen = null;
+function loadingScreen(bytes) {
+  if (!carScreen) {
+    const veil = document.createElement('div');
+    veil.style.cssText = 'position:fixed;inset:0;z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#10151f;color:#fff;font:800 20px Arial';
+    veil.innerHTML = '<div>ROAD RUMBLE</div><div style="width:220px;height:10px;border-radius:5px;background:#ffffff30;overflow:hidden"><div style="width:0;height:100%;background:#ffd23f"></div></div><small>Loading cars…</small>';
+    document.body.append(veil);
+    carScreen = { veil, bar: veil.querySelector('div div'), total: 0, got: 0, open: 0 };
+    setTimeout(() => veil.remove(), 60000);   // never lock anyone out on a bad connection
+  }
+  const s = carScreen; s.total += bytes; s.open++;
+  return { progress: n => { s.got += n; s.bar.style.width = `${Math.min(100, s.got / s.total * 100)}%`; }, done: () => { if (!--s.open) s.veil.remove(); } };
 }
-function glbCarSpec({ url, labelHeight, rearZ, length, bytes }) {
+function glbCarSpec({ url, labelHeight, rearZ, bytes, ...fit }) {
   let template = null, started = false; const waiting = [];
   const fill = (group, paint) => {   // put a copy of the model in `group`, its own body material painted
     const car = template.clone();
@@ -117,13 +145,13 @@ function glbCarSpec({ url, labelHeight, rearZ, length, bytes }) {
   };
   const load = () => {
     if (started) return; started = true;
-    const screen = loadingScreen();
+    const screen = loadingScreen(bytes);
     fetch(url).then(async r => {
       if (!r.ok) throw new Error(r.status);
-      const reader = r.body.getReader(), chunks = []; let got = 0;
-      for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; screen.progress(got / bytes); }
+      const reader = r.body.getReader(), chunks = []; let 
+      for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); screen.progress(value.length); }
       return new Blob(chunks).arrayBuffer();
-    }).then(buffer => parseGlbCar(buffer, length)).then(model => {
+    }).then(buffer => parseGlbCar(buffer, fit)).then(model => {
       template = model; for (const { group, paint, placeholder } of waiting) { group.remove(placeholder); fill(group, paint); } waiting.length = 0;
     }).catch(error => { started = false; console.warn('car model did not load', url, error); }).finally(screen.done);
   };
