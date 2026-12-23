@@ -24,7 +24,7 @@ function looseWheels(part, carBox) {
   }
   return [wheel, body].map(list => { if (!list.length) return null; const piece = new THREE.BufferGeometry(); for (const n in geo.attributes) piece.setAttribute(n, geo.attributes[n]); piece.setIndex(list); return new THREE.Mesh(piece, part.material); });
 }
-function parseGlbCar(buffer, { length, yaw = 0, paintName = '', wheelMaterials = [], wheelNodes = '', loose = false, skip = [] }) {
+function parseGlbCar(buffer, { length, yaw = 0, paintName = '', wheelMaterials = [], wheelNodes = '', loose = false, skip = [], solid = false }) {
   const view = new DataView(buffer);
   if (view.getUint32(0, true) !== 0x46546C67) throw new Error('not a glb file');
   const jsonLength = view.getUint32(12, true), json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, jsonLength)));
@@ -45,7 +45,7 @@ function parseGlbCar(buffer, { length, yaw = 0, paintName = '', wheelMaterials =
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.anisotropy = 4; return texture;
   });
   const materials = (json.materials || []).map(m => {
-    const pbr = m.pbrMetallicRoughness || {}, f = pbr.baseColorFactor || [1, 1, 1, 1], blend = m.alphaMode === 'BLEND';
+    const pbr = m.pbrMetallicRoughness || {}, f = pbr.baseColorFactor || [1, 1, 1, 1], blend = m.alphaMode === 'BLEND' && !solid;   // solid: files that wrongly mark the whole car see-through
     const mat = new THREE.MeshStandardMaterial({ roughness: pbr.roughnessFactor ?? 1, metalness: Math.min(.35, pbr.metallicFactor ?? 1), transparent: blend, opacity: blend ? f[3] : 1, depthWrite: !blend });
     mat.color.setRGB(f[0], f[1], f[2], THREE.LinearSRGBColorSpace);
     if (pbr.baseColorTexture) mat.map = textures[pbr.baseColorTexture.index];
@@ -125,15 +125,21 @@ function glbCarAnimate(model, speed, dt) {
 let carScreen = null;
 function loadingScreen(bytes) {
   if (!carScreen) {
-    const veil = document.createElement('div');
-    veil.style.cssText = 'position:fixed;inset:0;z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#10151f;color:#fff;font:800 20px Arial';
-    veil.innerHTML = '<div>ROAD RUMBLE</div><div style="width:220px;height:10px;border-radius:5px;background:#ffffff30;overflow:hidden"><div style="width:0;height:100%;background:#ffd23f"></div></div><small>Loading cars…</small>';
+    const veil = document.createElement('div');   // styled like the driver licence (styles.css: .licence-card)
+    veil.style.cssText = 'position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;padding:20px;background:#f5f0e4;color:#10151f';
+    veil.innerHTML = `<div class="licence-card" style="max-width:440px;margin:0">
+      <div class="licence-head"><b>ROAD RUMBLE</b><small>DRIVER LICENCE · VEHICLE COMBAT</small></div>
+      <div style="position:relative;padding:22px 22px 24px">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-weight:900;letter-spacing:.1em"><span>PREPARING YOUR GARAGE</span><span class="load-pct">0%</span></div>
+        <div style="margin-top:12px;height:20px;border:2px solid #10151f;border-radius:10px;background:#fffdf8;box-shadow:4px 4px 0 #10151f;overflow:hidden"><div class="load-fill" style="width:0;height:100%;background:#38a6d8;transition:width .2s"></div></div>
+        <div style="margin-top:16px;font-size:.68rem;font-weight:800;letter-spacing:.14em;color:#68717d">LOADING CARS · PLEASE WAIT</div>
+      </div></div>`;
     document.body.append(veil);
-    carScreen = { veil, bar: veil.querySelector('div div'), total: 0, got: 0, open: 0 };
+    carScreen = { veil, bar: veil.querySelector('.load-fill'), pct: veil.querySelector('.load-pct'), total: 0, got: 0, open: 0 };
     setTimeout(() => veil.remove(), 60000);   // never lock anyone out on a bad connection
   }
   const s = carScreen; s.total += bytes; s.open++;
-  return { progress: n => { s.got += n; s.bar.style.width = `${Math.min(100, s.got / s.total * 100)}%`; }, done: () => { if (!--s.open) s.veil.remove(); } };
+  return { progress: n => { s.got += n; const percent = Math.min(100, Math.round(s.got / s.total * 100)); s.bar.style.width = `${percent}%`; s.pct.textContent = `${percent}%`; }, done: () => { if (!--s.open) s.veil.remove(); } };
 }
 function glbCarSpec({ url, labelHeight, rearZ, bytes, ...fit }) {
   let template = null, started = false; const waiting = [];
