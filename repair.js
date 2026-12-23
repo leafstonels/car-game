@@ -124,7 +124,7 @@ function upgradeMaterials() {
   });
 }
 function addUpgradeParts(group, vehicle, spec, paint) {
-  const t = vehicle.tune, m = UPGRADE_MOUNTS[vehicle.model]; if (!t || !m) return;
+  const t = vehicle.tune, m = UPGRADE_MOUNTS[vehicle.model]; if (!t || !m || spec.glb) return;   // 3D-model cars get the upgrades' effects only, no bolt-on parts
   const mat = upgradeMaterials(), part = (geometry, material, x, y, z, rotation = [0, 0, 0]) => { const mesh = new THREE.Mesh(geometry, material); mesh.position.set(x, y, z); mesh.rotation.set(...rotation); mesh.castShadow = true; group.add(mesh); return mesh; };
   if (t.engine >= 1) for (const side of [-1, 1]) part(new THREE.CylinderGeometry(.17, .17, .55, 14), mat.chrome, side * m.pipe[0], m.pipe[1], m.pipe[2], [Math.PI / 2, 0, 0]);      // chrome tailpipes
   if (t.engine >= 2) part(new THREE.BoxGeometry(m.scoop[3], m.scoop[4], m.scoop[5]), new THREE.MeshStandardMaterial({ color: paint.body, metalness: .3, roughness: .3 }), m.scoop[0], m.scoop[1], m.scoop[2]); // bonnet scoop
