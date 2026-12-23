@@ -13,7 +13,6 @@ function cafeSolids() {
   const b = (x0, x1, z0, z1, kind = 'building') => ({ x0, x1, z0, z1, kind });
   return [b(255, 352, 5, 6), b(255, 256, 6, 20), b(255, 256, 38, 64), b(351, 352, 6, 20), b(351, 352, 38, 64), b(256, 351, 64, 65), b(278, 328, 6, 14),
     ...CAFE_FENCES.map(f => b(...f)), ...CAFE_CURBS.map(f => b(...f, 'curb')), ...CAFE_BEND.flatMap(pts => pts.slice(1).map((q, i) => { const p = pts[i]; return b(Math.min(p[0], q[0]) - .5, Math.max(p[0], q[0]) + .5, Math.min(p[1], q[1]) - .5, Math.max(p[1], q[1]) + .5, 'curb'); })), b(217, 389, 87, 92), b(290, 314, 57, 64), ...CAFE_TABLES.map(([x, z]) => b(x - 4, x + 4, z - 1.2, z + 1.2)),
-    ...CAFE_PATIO.map(x => b(x - 2.6, x + 2.6, 68, 71)),
     ...CAFE_CARS.filter(c => c.full).map(c => b(c.x - 2.85, c.x + 2.85, c.z - 1.75, c.z + 1.75, 'parked-car'))];
 }
 let cafeJob = null, cafeMenu = null, cafeLock = false, cafeMark = null, cafeArrow = null, cafeUi = null;
@@ -66,7 +65,6 @@ function buildCafe(g) {
   box(253, 354, 34.3, 35.7, 19.9, .8, wood);
   const gable = new THREE.Shape(); gable.moveTo(-30, 0); gable.lineTo(30, 0); gable.lineTo(0, 12);
   for (const x of [255.5, 351.5]) mesh(new THREE.ShapeGeometry(gable), wall, x, 8, 35).rotation.y = Math.PI / 2;
-  cafeDecor(g);
   // takeout pointers: orange chevrons, a stop line and a bouncing arrow at the window
   const chevron = (x, z, turn) => { const v = new THREE.Group(); v.position.set(x, .2, z); v.rotation.y = turn;
     for (const s of [-1, 1]) { const bar = new THREE.Mesh(new THREE.BoxGeometry(.7, .05, 3.2), new THREE.MeshBasicMaterial({ color: '#ff8a1f' })); bar.position.x = s * 1.1; bar.rotation.y = -s * .75; v.add(bar); } g.add(v); };
@@ -179,55 +177,4 @@ function cafeFrame(car) {
   cafeMark.visible = !!cafeJob; if (cafeJob) cafeMark.position.set(cafeJob.x, 0, cafeJob.z);
   cafeDrawMap(hud.map, car);
   if (!atWindow) cafeLock = false; else if (!cafeLock && !cafeJob && !(typeof licenceOverlayOpen === 'function' && licenceOverlayOpen())) { cafeLock = true; openCafe(car); }
-}
-
-// Extra dressing for the cafe, outside and in. Looks only, apart from the pavement tables (solid: see cafeSolids).
-const CAFE_PATIO = [224, 274, 333, 382];   // x of each pavement table (z 69.5)
-function cafeDecor(g) {
-  const geos = {}, mats = {};
-  const mat = (c, glow) => mats[c + glow] ||= glow ? new THREE.MeshBasicMaterial({ color: c }) : new THREE.MeshStandardMaterial({ color: c, roughness: .8, flatShading: true });
-  const add = (geo, c, x, y, z, glow = false) => { const m = new THREE.Mesh(geo, mat(c, glow)); m.position.set(x, y, z); g.add(m); return m; };
-  const box = (w, h, d, c, x, y, z, glow) => add(geos[[w, h, d]] ||= new THREE.BoxGeometry(w, h, d), c, x, y, z, glow);
-  const cyl = (r, top, h, c, x, y, z, glow) => add(geos['c' + [r, top, h]] ||= new THREE.CylinderGeometry(top, r, h, 10), c, x, y, z, glow);
-  const person = (x, z, shirt, y = 0) => { cyl(.8, .6, 2.2, shirt, x, y + 1.4, z); cyl(.55, .55, .9, '#d8a17a', x, y + 3, z); cyl(.6, .3, .35, '#3b2a20', x, y + 3.6, z); };
-  const sign = (lines, w, h, x, y, z) => {
-    const c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * h / w); const a = c.getContext('2d');
-    a.fillStyle = '#22301f'; a.fillRect(0, 0, c.width, c.height); a.fillStyle = '#f6efdc'; a.textAlign = 'center'; a.textBaseline = 'middle'; a.font = 'bold 46px sans-serif';
-    lines.forEach((t, i) => a.fillText(t, 256, c.height * (i + .5) / lines.length));
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) })); m.position.set(x, y, z); g.add(m);
-  };
-  // OUTSIDE: glazing, striped awnings, flower boxes, wall lanterns
-  const glass = new THREE.MeshStandardMaterial({ color: '#bfe4ee', transparent: true, opacity: .28, roughness: .1, depthWrite: false });
-  for (const [a, c] of [[255, 292], [312, 352]]) {
-    const pane = new THREE.Mesh(new THREE.BoxGeometry(c - a, 5.8, .2), glass); pane.position.set((a + c) / 2, 4.5, 64.5); g.add(pane);
-    for (let x = a + 1.5, i = 0; x < c - 1; x += 3, i++) box(3, .25, 3.4, i % 2 ? '#f4eede' : '#2f5d50', Math.min(x, c - 1.5), 6.9, 66.4).rotation.x = .38;
-    box(c - a - 3, .7, .8, '#6b4329', (a + c) / 2, 1.5, 65.4);
-    for (let x = a + 2.5; x < c - 2; x += 1.6) cyl(.55, .15, .8, ['#e88aa0', '#5a9e58', '#ffd23f', '#5a9e58'][Math.round(x) % 4], x, 2.2, 65.4);
-    for (const x of [a + .6, c - .6]) box(.6, .9, .5, '#ffdf8e', x, 4.6, 65.3, true);
-  }
-  // pavement tables with umbrellas and a customer at each
-  CAFE_PATIO.forEach((x, i) => {
-    cyl(.2, .2, 5.4, '#6b4329', x, 2.7, 69.5); cyl(1.5, 1.5, .2, '#f3e9d2', x, 1.8, 69.5); cyl(3.2, .2, 1.3, i % 2 ? '#c96f63' : '#2f5d50', x, 5.7, 69.5);
-    for (const s of [-2.2, 2.2]) box(1.2, 1, 1.2, '#8a5a2b', x + s, .65, 69.5);
-    person(x - 2.2, 69.5, ['#3a7ad9', '#e07a2f', '#8a5bd0', '#c24d6a'][i], -.2);
-  });
-  // string lights across the front, a chimney and a giant steaming cup on the roof
-  for (let x = 256; x <= 352; x += 3) { const y = 8.3 - Math.sin(((x - 256) % 24) / 24 * Math.PI) * .7; box(.45, .45, .45, '#ffe28a', x, y, 68.3, true); }
-  box(4, 9, 4, '#9c5a45', 338, 17, 22); box(4.8, .8, 4.8, '#3b2a20', 338, 21.8, 22);
-  cyl(5.5, 5.5, .7, '#e8dccb', 278, 19.2, 46); cyl(2.6, 3.8, 6, '#f4f4f0', 278, 22.5, 46); cyl(3.4, 3.4, .2, '#5b3620', 278, 25.55, 46);
-  add(new THREE.TorusGeometry(1.8, .5, 8, 16), '#f4f4f0', 282, 22.8, 46);
-  for (let i = 0; i < 4; i++) add(new THREE.IcosahedronGeometry(.7 + i * .25, 0), '#ffffff', 278 + (i % 2 ? .8 : -.8), 27 + i * 1.7, 46, true);
-  // INSIDE: menu boards, pictures, pendant lamps, rugs
-  sign(['COFFEE', 'Latte · Mocha', 'Flat white · Matcha'], 14, 6, 290, 7.6, 7.7); sign(['BAKES', 'Croissant · Cookies', 'Banana bread'], 14, 6, 316, 7.6, 7.7);
-  for (const [x, s] of [[256.15, 1], [350.85, -1]]) for (const z of [45, 52, 59]) { box(.15, 3, 4, '#3b2a20', x, 4.5, z); box(.15, 2.3, 3.3, ['#d99a5b', '#7a9e7e', '#c96f63'][z % 3], x + s * .12, 4.5, z); }
-  for (const [x, z] of CAFE_TABLES) { box(.08, 3, .08, '#2a2e34', x, 7.6, z); cyl(1.1, .35, .9, '#2f5d50', x, 5.8, z); cyl(.45, .45, .3, '#ffe9a8', x, 5.3, z, true); cyl(.3, .4, .6, '#f4f4f0', x + .8, 2.25, z); }
-  // benches under the front windows, stools at the counter
-  for (const x of [273, 334]) { box(28, 1, 1.8, '#2f5d50', x, .6, 62.8); box(28, 1.6, .4, '#3f7a68', x, 1.9, 63.7); }
-  for (let x = 292; x <= 316; x += 6) { cyl(.2, .2, 1.4, '#2a2e34', x, .8, 16); cyl(.8, .8, .35, '#c4785a', x, 1.65, 16); }
-  // on the counter: cake case, espresso machine, cups; baristas behind it
-  box(12, .2, 3, '#ffffff', 314, 2.8, 12); for (let x = 309.5; x < 320; x += 2.1) { cyl(.75, .75, .6, ['#d99a5b', '#f2c6cf', '#6b4329'][Math.round(x) % 3], x, 3.2, 12); }
-  const dome = new THREE.Mesh(new THREE.BoxGeometry(12, 1.8, 3), glass); dome.position.set(314, 3.7, 12); g.add(dome);
-  box(5, 2, 2.4, '#c23b34', 299, 3.7, 11.6); for (const x of [297.8, 300.2]) cyl(.35, .35, .5, '#2a2e34', x, 3, 13);
-  for (let x = 323; x < 327; x += 1.2) cyl(.35, .45, .9, '#f4f4f0', x, 3.15, 12);
-  person(292, 8.4, '#2f5d50', 1); person(308, 8.4, '#c96f63', 1);
 }
