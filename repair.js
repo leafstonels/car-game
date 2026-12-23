@@ -52,7 +52,7 @@ const SPECIALS = Object.freeze({
   car: { name: 'JUMP JETS', blurb: 'Rocket hop (F). Shells pass underneath you in the air.', jump: [{ cooldownMs: 13000, height: 2.2 }, { cooldownMs: 11000, height: 2.6 }, { cooldownMs: 9000, height: 3.0 }] },
   roadster: { name: 'SKY HOP', blurb: 'Your jump (F) comes back sooner and goes higher.', cooldown: [.88, .76, .64], height: [.3, .6, .9] },
   tank: { name: 'AUTO-LOADER', blurb: 'The cannon reloads faster.', reload: [.9, .8, .7] },
-  hoonicorn: { name: 'JUMP JETS', blurb: 'Rocket hop (F). Shells pass underneath you in the air.', jump: [{ cooldownMs: 13000, height: 2.2 }, { cooldownMs: 11000, height: 2.6 }, { cooldownMs: 9000, height: 3.0 }] },
+  car130: { name: 'JUMP JETS', blurb: 'Rocket hop (F). Shells pass underneath you in the air.', jump: [{ cooldownMs: 13000, height: 2.2 }, { cooldownMs: 11000, height: 2.6 }, { cooldownMs: 9000, height: 3.0 }] },
 });
 // GUNS: one option for now. Two guns on the front (like a spy car): the vehicle shoots faster, but each shell does less damage (a little more in total if both land).
 const GUNS = Object.freeze({ name: 'TWIN FRONT GUNS', damage: .6, cooldown: .55, shell: .8, blurb: 'Two guns behind the headlights. Fires faster; each shell does 60% damage.' });
@@ -112,7 +112,7 @@ function matchVehicleId() {
 const UPGRADE_MOUNTS = Object.freeze({
   car: { pipe: [.75, .42, -2.78], scoop: [0, 1.27, 1.45, .9, .16, .8], glow: [1.66, .4, 4.3], bottle: { y: 1.34, zs: [-1.75, -2.1, -2.45], len: 1.5 }, gun: { x: .95, y: .72, z: 3.0 }, jets: [[1.05, .3, -2.4], [-1.05, .3, -2.4], [1.05, .3, 2.3], [-1.05, .3, 2.3]] },
   roadster: { pipe: [.72, .46, -2.85], scoop: [0, 1.0, 1.7, .8, .14, .7], glow: [1.58, .36, 4.4], bottle: { y: 1.18, zs: [-1.75, -2.05, -2.35], len: 1.4 }, gun: { x: .9, y: .6, z: 3.3 }, fins: true },
-  hoonicorn: { pipe: [.8, .6, -4.0], scoop: [0, 1.5, 2.1, 1, .18, 1], glow: [1.7, .45, 6], bottle: { y: 1.4, zs: [-2.9, -3.3, -3.7], len: 1.5 }, gun: { x: 1, y: .8, z: 4.2 }, jets: [[1.2, .4, -3.4], [-1.2, .4, -3.4], [1.2, .4, 3.2], [-1.2, .4, 3.2]] },
+  car130: { pipe: [.8, .6, -3.1], scoop: [0, 1.5, 2.1, 1, .18, 1], glow: [1.7, .45, 6], bottle: { y: 1.4, zs: [-2.2, -2.6, -3.0], len: 1.2 }, gun: { x: 1, y: .8, z: 3.2 }, jets: [[1.2, .4, -3.4], [-1.2, .4, -3.4], [1.2, .4, 3.2], [-1.2, .4, 3.2]] },
   tank: { pipe: [.9, 1.05, -2.6], scoop: [0, 1.84, -2.2, 1.5, .14, .8], glow: [2.55, .3, 4.8], bottle: { y: 1.95, zs: [-2.05, -2.35, -2.65], len: 1.3 }, gun: { x: 1.05, y: 1.45, z: 3.4 }, ammo: true },
 });
 let upgradeMats = null;
@@ -160,7 +160,7 @@ const rpCategories = id => [
   { key: 'engine', name: 'ENGINE', sub: level => (level ? STAGE_NAMES[level] : 'STOCK'), max: 3 },
   { key: 'paint', name: 'PAINT', sub: () => rpPaintName(), max: 0 },
   { key: 'nitro', name: 'NITRO', sub: level => (level ? STAGE_NAMES[level] : vehicleById(id).boost ? 'BUILT IN' : 'NONE'), max: 3 },
-  { key: 'special', name: SPECIALS[id].name, sub: level => (level ? STAGE_NAMES[level] : id === 'roadster' ? 'BUILT IN' : id === 'car' || id === 'hoonicorn' ? 'NONE' : 'STOCK'), max: 3 },
+  { key: 'special', name: SPECIALS[id].name, sub: level => (level ? STAGE_NAMES[level] : id === 'roadster' ? 'BUILT IN' : id === 'car' || id === 'car130' ? 'NONE' : 'STOCK'), max: 3 },
   { key: 'guns', name: 'GUNS', sub: level => (level ? 'INSTALLED' : 'NONE'), max: 1 },
 ];
 const rpCar = () => garage.equipped;
@@ -176,7 +176,7 @@ function rpOptions() {
   if (name === 'paint') return shopPaintsFor(id).map(paint => ({ label: paint.name.toUpperCase(), colour: paint.hex, state: garage.owned[id].colour === paint.hex ? 'on' : 'free', detail: garage.owned[id].colour === paint.hex ? 'APPLIED' : 'FREE', tune }));
   if (name === 'guns') return [{ label: 'NO GUNS', state: tune.guns ? 'locked' : 'on', detail: tune.guns ? '' : 'FITTED', tune: { ...tune, guns: 0 }, level: 0 }, { label: GUNS.name, state: tune.guns ? 'on' : 'buy', detail: tune.guns ? 'INSTALLED' : '', price: REPAIR_PRICES.guns[0], level: 1, tune: { ...tune, guns: 1 }, text: GUNS.blurb }];
   const key = name, base = vehicleById(id), special = key === 'special';
-  const stock = key === 'engine' ? 'STOCK ENGINE' : key === 'nitro' ? (base.boost ? 'FACTORY NITRO' : 'NO NITRO') : (id === 'roadster' ? 'FACTORY HOP' : id === 'car' || id === 'hoonicorn' ? 'NO JETS' : 'FACTORY LOADER');
+  const stock = key === 'engine' ? 'STOCK ENGINE' : key === 'nitro' ? (base.boost ? 'FACTORY NITRO' : 'NO NITRO') : (id === 'roadster' ? 'FACTORY HOP' : id === 'car' || id === 'car130' ? 'NO JETS' : 'FACTORY LOADER');
   out.push({ label: stock, state: tune[key] === 0 ? 'on' : 'locked', detail: tune[key] === 0 ? 'FITTED' : '', level: 0, tune: { ...tune, [key]: 0 } });
   for (let level = 1; level <= TUNE_MAX[key]; level++) {
     const state = tune[key] >= level ? 'on' : tune[key] === level - 1 ? 'buy' : 'locked';
