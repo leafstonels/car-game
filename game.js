@@ -613,7 +613,7 @@ function makeLabel(text, color) {
   const labelCanvas = document.createElement('canvas'); labelCanvas.width = 256; labelCanvas.height = 72;
   const ctx = labelCanvas.getContext('2d'); ctx.clearRect(0, 0, 256, 72);
   ctx.fillStyle = '#10151f'; ctx.beginPath(); ctx.roundRect(4, 5, 248, 61, 18); ctx.fill();
-  ctx.fillStyle = color; ctx.font = '800 30px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 128, 36);
+  ctx.fillStyle = color; ctx.font = '800 30px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 128, 36, 236);
   const texture = new THREE.CanvasTexture(labelCanvas); const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true })); sprite.scale.set(3.8, 1.07, 1); return sprite;
 }
 // ============================================================================
