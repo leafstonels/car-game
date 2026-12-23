@@ -74,7 +74,7 @@ const tunedCache = new Map();
 // "roadster~e2n1s0g1" -> the roadster with that tune. Anything that is not a valid tuned id gives null (the game then falls back to its first vehicle).
 function tunedVehicle(id) {
   id = String(id);
-  const match = /^([a-z]+)~e([0-3])n([0-3])s([0-3])g([01])$/.exec(id); if (!match) return null;
+  const match = /^([a-z0-9]+)~e([0-3])n([0-3])s([0-3])g([01])$/.exec(id); if (!match) return null;
   const base = VEHICLES.find(vehicle => vehicle.id === match[1]); if (!base) return null;
   if (!tunedCache.has(id)) tunedCache.set(id, applyTune(base, { engine: +match[2], nitro: +match[3], special: +match[4], guns: +match[5] }, id));
   return tunedCache.get(id);
