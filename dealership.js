@@ -51,7 +51,7 @@ const SHOP_CARS = Object.freeze([
   { id: 'car', title: 'RUMBLE', price: 0, blurb: 'Balanced and easy to drive. The one you start with.' },
   { id: 'roadster', title: 'ROADSTER', price: 45000, blurb: 'Low, light and quick on its feet.' },
   { id: 'tank', title: 'TANK', price: 85000, blurb: 'Slow, wide and heavy. Nothing on the road pushes it around.' },
-  { id: 'hoonicorn', title: 'HOONICORN', price: 150000, blurb: 'Fast, loud and built for sideways. Comes with its own nitro.' },
+  { id: 'car130', title: 'RUMBLE 130', price: 150000, blurb: 'A sharp, quick coupe. Comes with its own nitro.' },
 ]);
 
 // The paint colours. Every car also gets its own factory colour as the first circle ("Stock").
@@ -82,6 +82,7 @@ let garageRemote, garage = null, garageUid = '', garageDirty = false, garageNote
 
 function cleanGarage(raw) { // whatever was saved or downloaded, turned into a garage that is safe to use
   const clean = { money: STARTING_MONEY, equipped: 'car', owned: {} };
+  if (raw?.owned?.hoonicorn) raw = { ...raw, equipped: raw.equipped === 'hoonicorn' ? 'car130' : raw.equipped, owned: { ...raw.owned, car130: raw.owned.hoonicorn } };   // the removed Hoonicorn is swapped for the 130
   if (raw && typeof raw === 'object') {
     if (Number.isFinite(raw.money)) clean.money = Math.min(MONEY_CAP, Math.max(0, Math.floor(raw.money)));
     for (const item of SHOP_CARS) { const entry = raw.owned?.[item.id]; if (entry) { clean.owned[item.id] = { colour: HEX_COLOUR.test(entry.colour) ? entry.colour.toLowerCase() : stockPaint(item.id) }; const tune = cleanTune(entry.tune); if (tuneIsSet(tune)) clean.owned[item.id].tune = tune; } } // (the upgrades bought at the repair shop: repair.js)
