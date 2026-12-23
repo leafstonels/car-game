@@ -920,6 +920,7 @@ function worldFrame(dt) {
   if (typeof animateDealership === 'function') animateDealership(dt);
   if (typeof animateArena === 'function') animateArena(dt);
   if (typeof animateRepair === 'function') animateRepair(dt);
+  if (typeof netFrame === 'function') netFrame(dt);
   renderer.render(scene, camera);
   if (!onShopPlatform(car)) showroomLock = false;                      // driving onto the gold platform opens the shop
   else if (!showroomLock && typeof openDealership === 'function' && !(typeof cafeBusy === 'function' && cafeBusy()) && !(typeof licenceOverlayOpen === 'function' && licenceOverlayOpen())) { showroomLock = true; openDealership(); }
