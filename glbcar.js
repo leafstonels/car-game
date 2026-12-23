@@ -3,12 +3,12 @@
  * ---------------------------------------------------------------------------
  * Lets a vehicle use a 3D model file (.glb) instead of boxes. Loaded BEFORE game.js (index.html), which uses glbCarSpec()
  * in its VEHICLE_MODELS table. This is a small reader for the kind of file the game needs (meshes, colours, textures);
- * it needs no extra libraries. The file must already be in game units, nose towards +z, wheels on y = 0, centred
- * (hoonicorn.glb is: see the handoff for how it was made).
+ * it needs no extra libraries. The file's nose must point towards +z
+ * (it is scaled and centred on load).
  *
  * The model downloads once in the background. Until it has arrived a plain box car is shown in its place, then swapped.
  */
-function parseGlbCar(buffer) {
+function parseGlbCar(buffer, length) {
   const view = new DataView(buffer);
   if (view.getUint32(0, true) !== 0x46546C67) throw new Error('not a glb file');
   const jsonLength = view.getUint32(12, true), json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, jsonLength)));
@@ -30,12 +30,12 @@ function parseGlbCar(buffer) {
   });
   const materials = (json.materials || []).map(m => {
     const pbr = m.pbrMetallicRoughness || {}, f = pbr.baseColorFactor || [1, 1, 1, 1], blend = m.alphaMode === 'BLEND';
-    const mat = new THREE.MeshStandardMaterial({ roughness: pbr.roughnessFactor ?? 1, metalness: pbr.metallicFactor ?? 1, transparent: blend, opacity: blend ? f[3] : 1, depthWrite: !blend });
+    const mat = new THREE.MeshStandardMaterial({ roughness: pbr.roughnessFactor ?? 1, metalness: Math.min(.35, pbr.metallicFactor ?? 1), transparent: blend, opacity: blend ? f[3] : 1, depthWrite: !blend });
     mat.color.setRGB(f[0], f[1], f[2], THREE.LinearSRGBColorSpace);
     if (pbr.baseColorTexture) mat.map = textures[pbr.baseColorTexture.index];
-    if (blend) mat.side = THREE.DoubleSide;
-    mat.name = m.name || ''; mat.userData.body = mat.name === 'Body_Paint';
-    if (mat.userData.body) mat.map = null;   // the factory livery is nearly black: the body is plain paint so it can be recoloured
+    if (blend || m.doubleSided) mat.side = THREE.DoubleSide;
+    mat.name = m.name || ''; mat.userData.body = mat.name === 'body';
+    if (mat.userData.body) mat.map = null;   // plain paint, so it can be recoloured
     return mat;
   });
   const makePart = p => {
@@ -45,14 +45,45 @@ function parseGlbCar(buffer) {
     if (!at.NORMAL) geo.computeVertexNormals();
     const part = new THREE.Mesh(geo, materials[p.material] || new THREE.MeshStandardMaterial()); part.castShadow = !part.material.transparent; return part;
   };
-  const root = new THREE.Group();
-  for (const node of json.nodes) {
-    if (node.mesh === undefined) continue;
-    if (node.name && node.name.startsWith('wheel_')) {   // a wheel: an outer group that steers (y) holding an inner group that spins (x)
-      const wheel = new THREE.Group(), spin = new THREE.Group(); wheel.name = node.name; spin.name = 'spin'; wheel.position.fromArray(node.translation || [0, 0, 0]); wheel.add(spin);
-      for (const p of json.meshes[node.mesh].primitives) spin.add(makePart(p));
-      root.add(wheel);
-    } else for (const p of json.meshes[node.mesh].primitives) root.add(makePart(p));
+  // Place every part by its node's transform, then size the car: `length` game units long, centred, wheels on y = 0.
+  const parts = [], box = new THREE.Box3();
+  const visit = (index, parent) => {
+    const node = json.nodes[index], local = new THREE.Matrix4();
+    if (node.matrix) local.fromArray(node.matrix);
+    else local.compose(new THREE.Vector3(...(node.translation || [0, 0, 0])), new THREE.Quaternion(...(node.rotation || [0, 0, 0, 1])), new THREE.Vector3(...(node.scale || [1, 1, 1])));
+    const world = parent.clone().multiply(local);
+    if (node.mesh !== undefined && !(node.name || '').startsWith('color_')) for (const p of json.meshes[node.mesh].primitives) {   // color_*: the author's paint swatches
+      const part = makePart(p); part.geometry.applyMatrix4(world); part.geometry.computeBoundingBox(); box.union(part.geometry.boundingBox); parts.push(part);
+    }
+    for (const child of node.children || []) visit(child, world);
+  };
+  for (const index of json.scenes[json.scene || 0].nodes) visit(index, new THREE.Matrix4());
+  const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3()), k = length / size.z;
+  const fit = new THREE.Matrix4().makeScale(k, k, k).multiply(new THREE.Matrix4().makeTranslation(-mid.x, -box.min.y, -mid.z));
+  for (const part of parts) { part.geometry.applyMatrix4(fit); part.geometry.computeBoundingBox(); }
+  // The four wheels are one mesh in the file: split their triangles by corner so each can spin and steer (the file is untouched).
+  const root = new THREE.Group(), isWheel = part => ['tire', 'w_chrome', 'w_gold'].includes(part.material.name);
+  const tyre = parts.find(part => part.material.name === 'tire'), axleMid = tyre.geometry.boundingBox.getCenter(new THREE.Vector3()).z;
+  const corners = {};
+  for (const part of parts) {
+    if (!isWheel(part)) { root.add(part); continue; }
+    const geo = part.geometry, pos = geo.attributes.position, idx = geo.index ? geo.index.array : [...Array(pos.count).keys()], split = {};
+    for (let i = 0; i < idx.length; i += 3) {
+      const t = [idx[i], idx[i + 1], idx[i + 2]], x = t.reduce((a, v) => a + pos.getX(v), 0), z = t.reduce((a, v) => a + pos.getZ(v), 0) / 3;
+      (split[(x < 0 ? 'R' : 'L') + (z > axleMid ? 'F' : 'B')] ||= []).push(...t);
+    }
+    for (const [corner, list] of Object.entries(split)) {
+      const piece = new THREE.BufferGeometry(); for (const name in geo.attributes) piece.setAttribute(name, geo.attributes[name]); piece.setIndex(list);
+      (corners[corner] ||= []).push(new THREE.Mesh(piece, part.material));
+    }
+  }
+  for (const [corner, meshes] of Object.entries(corners)) {
+    const tyreMesh = meshes.find(m => m.material.name === 'tire') || meshes[0], p = tyreMesh.geometry.attributes.position, around = new THREE.Box3(), v = new THREE.Vector3();
+    for (const i of tyreMesh.geometry.index.array) around.expandByPoint(v.fromBufferAttribute(p, i));
+    const hub = around.getCenter(new THREE.Vector3()), wheel = new THREE.Group(), spin = new THREE.Group();
+    wheel.name = 'wheel_' + corner; wheel.position.copy(hub); wheel.add(spin); root.userData.radius = (around.max.y - around.min.y) / 2;
+    for (const mesh of meshes) { mesh.position.copy(hub).negate(); mesh.castShadow = true; spin.add(mesh); }
+    root.add(wheel);
   }
   return root;
 }
@@ -67,21 +98,36 @@ function glbCarAnimate(model, speed, dt) {
   u.spin = ((u.spin || 0) + speed * dt / wheels.radius) % (Math.PI * 2);
   for (const w of wheels.all) { w.spin.rotation.x = u.spin; if (w.front) w.node.rotation.y = u.steer; }
 }
-function glbCarSpec({ url, labelHeight, rearZ }) {
+// A full-screen loading card shown while the car model downloads (the file is used as it is, uncompressed).
+function loadingScreen() {
+  const veil = document.createElement('div');
+  veil.style.cssText = 'position:fixed;inset:0;z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#10151f;color:#fff;font:800 20px Arial';
+  veil.innerHTML = '<div>ROAD RUMBLE</div><div style="width:220px;height:10px;border-radius:5px;background:#ffffff30;overflow:hidden"><div style="width:0;height:100%;background:#ffd23f"></div></div><small>Loading cars…</small>';
+  document.body.append(veil); const bar = veil.querySelector('div div');
+  const done = () => veil.remove(); setTimeout(done, 25000);   // never lock anyone out on a bad connection
+  return { done, progress: f => { bar.style.width = `${Math.min(100, f * 100)}%`; } };
+}
+function glbCarSpec({ url, labelHeight, rearZ, length, bytes }) {
   let template = null, started = false; const waiting = [];
   const fill = (group, paint) => {   // put a copy of the model in `group`, its own body material painted
     const car = template.clone();
     car.traverse(part => { if (part.isMesh && part.material.userData.body) { part.material = part.material.clone(); part.material.color.set(paint.body); } });
     const all = []; car.traverse(o => { if (o.name && o.name.startsWith('wheel_')) all.push({ node: o, spin: o.children[0], front: o.name.endsWith('F') }); });
-    car.userData.wheels = group.userData.wheels = { all, radius: .57 }; group.add(car); return car;
+    car.userData.wheels = group.userData.wheels = { all, radius: template.userData.radius }; group.add(car); return car;
   };
   const load = () => {
     if (started) return; started = true;
-    fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(parseGlbCar).then(model => {
+    const screen = loadingScreen();
+    fetch(url).then(async r => {
+      if (!r.ok) throw new Error(r.status);
+      const reader = r.body.getReader(), chunks = []; let got = 0;
+      for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; screen.progress(got / bytes); }
+      return new Blob(chunks).arrayBuffer();
+    }).then(buffer => parseGlbCar(buffer, length)).then(model => {
       template = model; for (const { group, paint, placeholder } of waiting) { group.remove(placeholder); fill(group, paint); } waiting.length = 0;
-    }).catch(error => { started = false; console.warn('car model did not load', url, error); });
+    }).catch(error => { started = false; console.warn('car model did not load', url, error); }).finally(screen.done);
   };
-  addEventListener('load', () => setTimeout(load, 1500));   // fetch it quietly once the page is up
+  load();   // straight away, behind the loading screen
   return {
     labelHeight, rearZ,
     build(group, paint) {
