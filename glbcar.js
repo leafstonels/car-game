@@ -148,7 +148,7 @@ function glbCarSpec({ url, labelHeight, rearZ, bytes, ...fit }) {
     const screen = loadingScreen(bytes);
     fetch(url).then(async r => {
       if (!r.ok) throw new Error(r.status);
-      const reader = r.body.getReader(), chunks = []; let 
+      const reader = r.body.getReader(), chunks = [];
       for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); screen.progress(value.length); }
       return new Blob(chunks).arrayBuffer();
     }).then(buffer => parseGlbCar(buffer, fit)).then(model => {
