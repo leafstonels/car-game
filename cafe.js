@@ -88,7 +88,7 @@ function cafeHud() {
   const host = worldEl('world-hint').parentNode, map = document.createElement('canvas'), job = document.createElement('div');
   map.className = 'cf-map'; map.width = 520; map.height = 340; job.className = 'cf-job'; host.append(map, job);
   map.onclick = () => map.classList.toggle('big');
-  addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (cafeMenu) { if (e.key === 'Escape') { const veil = cafeMenu.querySelector('.cf-veil'); if (veil) veil.remove(); else cafeClose(); } else if (['1', '2', '3'].includes(e.key)) cafeMenu.querySelectorAll('nav button')[e.key - 1]?.click(); } else if (e.code === 'KeyM' && worldMode) map.classList.toggle('big'); });
+  addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (cafeMenu) { if (e.key === 'Escape') { const veil = cafeMenu.querySelector('.cf-veil'); if (veil) veil.remove(); else cafeClose(); } else if (['1', '2', '3'].includes(e.key)) cafeMenu.querySelectorAll('nav button')[e.key - 1]?.click(); } else if (worldMode && !ui.game.classList.contains('home-open')) { if (e.code === 'KeyZ') map.classList.toggle('big'); else if (e.code === 'KeyM') fullMap().classList.toggle('open'); else if (e.key === 'Escape') fullMap().classList.remove('open'); } });
   return cafeUi = { map, job, note: '', until: 0 };
 }
 function cafeClose() { cafeMenu?.remove(); cafeMenu = null; }
@@ -162,8 +162,23 @@ function cafeDrawMap(map, car) {
   c.drawImage(cafeTop, 0, 0, WORLD.width, WORLD.depth);
   if (cafeJob) { c.strokeStyle = '#ffb62e'; c.lineWidth = 10 / k; c.lineJoin = c.lineCap = 'round'; c.setLineDash([14 / k, 14 / k]); c.beginPath(); cafeRoute(car, cafeJob).forEach(p => c.lineTo(...p)); c.stroke(); c.setLineDash([]); }
   const m = c.getTransform(), pin = (x, z, colour) => { const p = m.transformPoint({ x, y: z }); c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = colour; c.strokeStyle = '#10151f'; c.lineWidth = 3; c.beginPath(); c.arc(Math.max(14, Math.min(map.width - 14, p.x)), Math.max(14, Math.min(map.height - 14, p.y)), 11, 0, 7); c.fill(); c.stroke(); };
+  if (typeof net !== 'undefined') for (const { data } of net.others.values()) pin(data.x, data.z, '#7ee8fa');
   pin(CAFE_WINDOW.x, CAFE_WINDOW.z, '#e5483f'); if (cafeJob) pin(cafeJob.x, cafeJob.z, '#ffd23f');
   c.setTransform(1, 0, 0, 1, cx, cy); c.fillStyle = '#4fd1ff'; c.strokeStyle = '#10151f'; c.beginPath(); c.moveTo(0, -18); c.lineTo(13, 13); c.lineTo(0, 6); c.lineTo(-13, 13); c.closePath(); c.fill(); c.stroke();
+}
+// M: the whole town, north up, with every driver in your room.
+function fullMap() {
+  let el = document.querySelector('#full-map'); if (el) return el;
+  document.head.insertAdjacentHTML('beforeend', '<style>#full-map{position:fixed;inset:0;z-index:45;display:none;align-items:center;justify-content:center;background:#0c0b0fdd}#full-map.open{display:flex}#full-map canvas{max-width:94vw;max-height:88vh;border:3px solid #fff;border-radius:12px}</style>');
+  el = Object.assign(document.createElement('div'), { id: 'full-map', onclick: () => el.classList.remove('open') });
+  el.append(Object.assign(document.createElement('canvas'), { width: WORLD.width * 3, height: WORLD.depth * 3 })); document.body.append(el); return el;
+}
+function cafeDrawFull(car) {
+  const el = fullMap(); if (!el.classList.contains('open') || !cafeTop) return;
+  const c = el.firstChild.getContext('2d'), dot = (x, z, colour, label) => { c.fillStyle = colour; c.strokeStyle = '#10151f'; c.lineWidth = 3; c.beginPath(); c.arc(x * 3, z * 3, 10, 0, 7); c.fill(); c.stroke(); c.font = '800 20px Arial'; c.textAlign = 'center'; c.lineWidth = 5; c.strokeText(label, x * 3, z * 3 - 18); c.fillStyle = '#fff'; c.fillText(label, x * 3, z * 3 - 18); };
+  c.drawImage(cafeTop, 0, 0, WORLD.width * 3, WORLD.depth * 3);
+  if (typeof net !== 'undefined') for (const o of net.others.values()) dot(o.data.x, o.data.z, '#7ee8fa', o.name);
+  dot(car.x, car.z, '#ffd23f', 'YOU');
 }
 function cafeFrame(car) {
   const hud = cafeHud(), now = Date.now(), atWindow = Math.hypot(car.x - CAFE_WINDOW.x, car.z - CAFE_WINDOW.z) < CAFE_WINDOW.r;
@@ -175,6 +190,6 @@ function cafeFrame(car) {
   if (!cafeJob) hud.job.textContent = now < hud.until ? hud.note : '';
   cafeArrow.visible = !cafeJob; cafeArrow.position.y = 5.5 + Math.sin(now / 200) * .5;
   cafeMark.visible = !!cafeJob; if (cafeJob) cafeMark.position.set(cafeJob.x, 0, cafeJob.z);
-  cafeDrawMap(hud.map, car);
+  cafeDrawMap(hud.map, car); cafeDrawFull(car);
   if (!atWindow) cafeLock = false; else if (!cafeLock && !cafeJob && !(typeof licenceOverlayOpen === 'function' && licenceOverlayOpen())) { cafeLock = true; openCafe(car); }
 }
