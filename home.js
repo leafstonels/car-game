@@ -4,34 +4,51 @@ const home = { open: false, leaving: 0, busy: false };
 net.room = ''; net.joined = 0;
 
 document.head.insertAdjacentHTML('beforeend', `<style>
-#home,#home-pop{--ink:#f4efe8;--amber:#ffb62e;--ember:#e5483f;--dark:#0c0b0f;color:var(--ink);font-family:"Instrument Sans",Arial,sans-serif}
-#home{position:absolute;inset:0;z-index:4;pointer-events:none;background:linear-gradient(0deg,#0c0b0fee,#0c0b0f00 38%);transition:opacity .45s}
+#home,#home-pop,#home-back{color:var(--ink);font-family:Arial,Helvetica,sans-serif}
+#home{position:absolute;inset:0;z-index:4;pointer-events:none;transition:opacity .45s}
 #home.gone{opacity:0;visibility:hidden}
-#home h1{position:absolute;top:70px;width:100%;margin:0;text-align:center;font:400 clamp(2.6rem,8vw,6rem)/1 Anton,Impact,sans-serif;letter-spacing:.04em;text-shadow:0 4px 0 #0c0b0f}
-#home nav,#home .play{position:absolute;bottom:calc(20px + env(safe-area-inset-bottom));display:flex;gap:10px;pointer-events:auto}
-#home nav{left:20px}#home .play{right:20px;flex-direction:column;width:min(300px,42vw)}
-#home button,#home-pop button{font:700 1rem "Instrument Sans",Arial,sans-serif;cursor:pointer;border:2px solid #ffffff2e;border-radius:10px;padding:12px 20px;background:#0c0b0fd9;color:var(--ink)}
-#home button:hover,#home-pop button:hover,#home button:focus-visible{border-color:var(--amber)}
-#home .play button{font:400 clamp(1.2rem,3vw,2rem) Anton,Impact,sans-serif;letter-spacing:.06em;padding:14px}
-#home .play button:first-child,#home-pop button.go{background:var(--amber);border-color:var(--amber);color:var(--dark)}
-#home-pop{position:fixed;inset:0;z-index:55;display:flex;align-items:center;justify-content:center;padding:16px;background:#0c0b0fcc}
+#home header{position:absolute;top:74px;width:100%;text-align:center}
+#home .eyebrow{color:var(--ink);text-shadow:0 1px 0 var(--cream)}
+#home h1{margin:0;font-size:clamp(2.8rem,8vw,6rem);font-style:italic;letter-spacing:-.08em;line-height:.9;text-shadow:3px 3px 0 var(--cream)}
+#home h1 span{color:var(--red)}
+#home nav,#home .play{position:absolute;bottom:calc(20px + env(safe-area-inset-bottom));display:flex;gap:12px;pointer-events:auto}
+#home nav{left:20px}#home .play{right:24px;flex-direction:column;width:min(290px,42vw)}
+#home button,#home-pop button,#home-back{cursor:pointer;border:2px solid var(--ink);border-radius:10px;background:var(--cream);color:var(--ink);font-weight:800;font-size:.95rem;padding:12px 20px;transition:transform .12s,box-shadow .12s}
+#home button{box-shadow:3px 3px 0 var(--ink)}
+#home button:hover,#home-pop button:not(:disabled):hover{transform:translate(-3px,-3px);box-shadow:5px 5px 0 var(--ink)}
+#home .play button{min-height:72px;font-size:1.3rem;background:#c4edff}
+#home .play button+button{background:#ffd2d2}
+#home .play small{display:block;margin-top:4px;font-size:.65rem;font-weight:700}
+#home-pop{position:fixed;inset:0;z-index:55;display:flex;align-items:center;justify-content:center;padding:16px;background:#f5f0e4b3}
 #home-pop[hidden]{display:none}
-#home-pop section{width:min(560px,100%);max-height:88vh;overflow:auto;background:var(--dark);border:2px solid #ffffff24;border-top:4px solid var(--amber);border-radius:12px;padding:22px}
-#home-pop h2{margin:0 0 14px;font:400 2rem Anton,Impact,sans-serif;letter-spacing:.08em}
-#home-pop p,#home-pop li{line-height:1.55;color:#f4efe8b0}#home-pop b{color:var(--ink)}
-#home-pop .room{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #ffffff24}
-#home-pop button:disabled{opacity:.4;cursor:default}#home-pop .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
-#home-back{position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:3;padding:8px 18px;border:2px solid #ffffff55;border-radius:99px;background:#0c0b0fd9;color:#f4efe8;font-weight:800;cursor:pointer}
+#home-pop section{width:min(600px,100%);max-height:88vh;overflow:auto;padding:27px}
+#home-pop h2{margin:0 0 18px;font-size:1.7rem}
+#home-pop p,#home-pop li{line-height:1.55;color:#586271}#home-pop b{color:var(--ink)}
+#home-pop #rooms{border:2px solid var(--ink);border-radius:10px;background:#fff;padding:0 14px}
+#home-pop .room{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid #eee7d9}
+#home-pop button.go{background:var(--ink);color:#fff}#home-pop button:disabled{opacity:.45;cursor:default}
+#home-pop .row{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}
+#home-back{position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:3;padding:8px 18px;box-shadow:3px 3px 0 var(--ink)}
 .game-panel:not(.world-mode) #home-back,.home-open #home-back{display:none}
 .speed-hud,.world-abilities,.world-hint,.touch{transition:opacity .6s}
-.game-panel.home-open .speed-hud,.game-panel.home-open .world-abilities,.game-panel.home-open .world-hint,.game-panel.home-open .touch{opacity:0;pointer-events:none;visibility:hidden}
-@media(max-width:620px){#home nav{flex-direction:column;left:10px}#home .play{right:10px}#home button{padding:10px 14px}}
+.home-open .speed-hud,.home-open .world-abilities,.home-open .world-hint,.home-open .touch,.home-open .cf-map,.home-open .cf-job{opacity:0;pointer-events:none;visibility:hidden}
+/* the garage, in the same cream style */
+.dealership.as-garage{background:var(--paper);color:var(--ink);font-family:Arial,Helvetica,sans-serif}
+.as-garage .dl-bottom::before{background:none}
+.as-garage .dl-back,.as-garage .dl-arrow,.as-garage .dl-paint-toggle,.as-garage .dl-buy{border:2px solid var(--ink);border-radius:10px;background:var(--cream);color:var(--ink);box-shadow:3px 3px 0 var(--ink);font-family:Arial,Helvetica,sans-serif;font-weight:800;opacity:1}
+.as-garage .dl-back{padding:10px 16px}
+.as-garage .dl-arrow{font-size:2rem;height:60px;width:44px}.as-garage .dl-arrow::before{display:none}
+.as-garage .dl-prev::after{content:"‹"}.as-garage .dl-next::after{content:"›"}
+.as-garage .dl-buy{background:#c4edff}.as-garage .dl-buy.is-equipped{background:var(--yellow)}
+.as-garage .dl-spec dd,.as-garage .dl-desc,.as-garage .dl-note{color:var(--ink)}
+.as-garage .dl-swatch.on{box-shadow:0 0 0 3px var(--paper),0 0 0 5px var(--ink)}
+@media(max-width:620px){#home nav{flex-direction:column;left:10px}#home .play{right:14px}#home button{padding:10px 14px}}
 </style>`);
-ui.game.querySelector('.canvas-wrap').insertAdjacentHTML('beforeend', `<div id="home" class="gone"><h1>ROAD RUMBLE</h1>
+ui.game.querySelector('.canvas-wrap').insertAdjacentHTML('beforeend', `<div id="home" class="gone"><header><p class="eyebrow">ONLINE VEHICLE COMBAT</p><h1>ROAD <span>RUMBLE</span></h1></header>
 <nav><button data-home="garage">Garage</button><button data-home="options">Options</button><button data-home="about">About</button></nav>
-<div class="play"><button data-home="single">SINGLEPLAYER</button><button data-home="multi">MULTIPLAYER</button></div></div>
+<div class="play"><button data-home="single">SINGLEPLAYER<small>DRIVE ON YOUR OWN</small></button><button data-home="multi">MULTIPLAYER<small>UP TO 6 DRIVERS</small></button></div></div>
 <button id="home-back" type="button">Home</button>`);
-document.body.insertAdjacentHTML('beforeend', '<div id="home-pop" hidden role="dialog" aria-modal="true"><section></section></div>');
+document.body.insertAdjacentHTML('beforeend', '<div id="home-pop" hidden role="dialog" aria-modal="true"><section class="panel"></section></div>');
 const homeEl = document.querySelector('#home'), pop = document.querySelector('#home-pop');
 const popClose = () => { pop.hidden = true; };
 function popShow(title, html) {
@@ -107,8 +124,8 @@ const ABOUT = `<p>Road Rumble is a car combat game set in an open town.</p><ul>
 <li><b>Singleplayer</b> is your own town. <b>Multiplayer</b> shares it with up to ${ROOM_MAX} drivers; you can see each other, but not shoot or collide.</li></ul>
 <p style="font-size:.75rem">Car models: “130” and “Pan” by mononofu, “BMW E46” by ROH3D (all CC BY 4.0), “Whiplash” by Tryc. All from Sketchfab.</p>`;
 homeEl.addEventListener('click', event => {
-  const what = event.target.dataset.home; if (!what) return; event.target.blur();
-  if (what === 'garage') { shopOwnedOnly = true; openDealership(); }
+  const what = event.target.closest('button')?.dataset.home; if (!what) return; event.target.closest('button').blur();
+  if (what === 'garage') { shopOwnedOnly = true; document.querySelector('#dealership').classList.add('as-garage'); openDealership(); }
   else if (what === 'options') popShow('Options', '<p>Options are coming soon.</p>');
   else if (what === 'about') popShow('About', ABOUT);
   else if (what === 'single') play('');
@@ -122,7 +139,7 @@ document.querySelector('#home-back').addEventListener('click', event => { event.
 
 // Closing the garage keeps you on the home screen, showing the car you equipped.
 const leaveShop = closeDealership;
-closeDealership = () => { leaveShop(); shopOwnedOnly = false; if (home.open) placePlayerCar(worldSpawn()); };
+closeDealership = () => { leaveShop(); shopOwnedOnly = false; document.querySelector('#dealership').classList.remove('as-garage'); if (home.open) placePlayerCar(worldSpawn()); };
 
 startPlaying = () => { if (location.hash === '#arena') { showMenu(); return; } enterWorld(); openHome(); };
 // Signing in goes straight to the home screen, with no "start driving" step.
