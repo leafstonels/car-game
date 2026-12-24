@@ -834,8 +834,9 @@ function buildWorldScene() {
   buildLotGreens(worldGroup);
 
   // the other cars parked in the lot (the same model as the player's car, in other colours)
-  for (const parked of worldParkedCars()) {
-    const model = new THREE.Group(); VEHICLE_MODELS.car.build(model, { body: parked.colour, accent: '#dbeaf2' });
+  const mix = ['car', 'car130', 'roadster', 'car', 'pantera', 'roadster', 'car', 'e46', 'roadster', 'whiplash'];
+  for (const [i, parked] of worldParkedCars().entries()) {
+    const model = new THREE.Group(); (VEHICLE_MODELS[mix[i % mix.length]] || VEHICLE_MODELS.car).build(model, { body: parked.colour, accent: '#dbeaf2' });
     model.position.set(parked.x, 0, parked.z); model.rotation.y = parked.angle; worldGroup.add(model);
   }
 }
@@ -904,7 +905,7 @@ function worldFrame(dt) {
   const input = localInput(); // boost (Shift) and jump (F) work for any vehicle that has them: built in, or installed at the repair shop
   drive(car, input, dt, Date.now());
   if (carModels.p1) carModels.p1.userData.steer = car.steer || 0;
-  resolveWorldCollisions(car);
+  resolveWorldCollisions(car, car.y > .3 ? WORLD_OBSTACLES.filter(box => box.kind !== 'curb' && box.kind !== 'lot-wall') : WORLD_OBSTACLES);   // a jump clears kerbs
   car.x = worldClamp(car.x, 1, WORLD.width - 1); car.z = worldClamp(car.z, 1, WORLD.depth - 1);
   const model = carModels.p1; model.position.set(car.x, car.y || 0, car.z); model.rotation.y = car.angle;
   if (model.userData.wheels) glbCarAnimate(model, car.speed, dt);   // spinning and steering wheels (glbcar.js)
