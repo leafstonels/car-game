@@ -699,40 +699,33 @@ function paintWorldGround(canvas, world = WORLD, ppu = world.texturePixelsPerUni
     junctions.push({ v, h, x0: v.x, x1: v.x + v.w, z0: h.z, z1: h.z + h.d });
   }
   ctx.lineCap = 'butt';
-  for (const road of world.roads) {                                     // solid white edge lines
-    ctx.fillStyle = C.line; const t = .3;
-    if (road.w > road.d) { ctx.fillRect(X(road.x), Z(road.z + 1), S(road.w), S(t)); ctx.fillRect(X(road.x), Z(road.z + road.d - 1 - t), S(road.w), S(t)); }
-    else { ctx.fillRect(X(road.x + 1), Z(road.z), S(t), S(road.d)); ctx.fillRect(X(road.x + road.w - 1 - t), Z(road.z), S(t), S(road.d)); }
-  }
-  for (const road of world.roads) {                                     // yellow centre lines and white lane dividers
-    const along = road.w > road.d, from = along ? road.x : road.z, length = along ? road.w : road.d, centre = along ? road.z + road.d / 2 : road.x + road.w / 2;
-    const bar = (p, size, off, thick, colour) => { ctx.fillStyle = colour; if (along) ctx.fillRect(X(p), Z(centre + off - thick / 2), S(size), S(thick)); else ctx.fillRect(X(centre + off - thick / 2), Z(p), S(thick), S(size)); };
-    const cuts = junctions.filter(j => (along ? j.h : j.v) === road).map(j => along ? [j.x0 - 7, j.x1 + 7] : [j.z0 - 7, j.z1 + 7]).sort((a, b) => a[0] - b[0]);
-    let start = from;
-    for (const [c0, c1] of [...cuts, [from + length, from + length]]) {
-      if (c0 > start) for (const off of along ? [-2, 2] : [-.4, .4]) bar(start, c0 - start, off, .25, along ? C.line : C.dash);   // white beside the medians, double yellow on the avenues
-      start = Math.max(start, c1);
-    }
-    for (let p = from + 2; p < from + length - 3; p += 7) for (const off of [-6.7, 6.7]) {
-      const mid = p + 1.75, inJunction = junctions.some(j => along ? (j.h === road && mid > j.x0 - 8 && mid < j.x1 + 8) : (j.v === road && mid > j.z0 - 8 && mid < j.z1 + 8));
-      if (!inJunction) bar(p, 3.5, off, .25, C.line);
+  // Each road is described as "along" (its length) and "across". Lines stop short of junctions and leftovers under 6 units are not drawn.
+  const rect = (along, p, len, q, thick, colour) => { ctx.fillStyle = colour; if (along) ctx.fillRect(X(p), Z(q), S(len), S(thick)); else ctx.fillRect(X(q), Z(p), S(thick), S(len)); };
+  const runs = (from, to, cuts, draw) => { let start = from; for (const [c0, c1] of [...cuts.sort((a, b) => a[0] - b[0]), [to, to]]) { if (Math.min(c0, to) - start > 6) draw(start, Math.min(c0, to) - start); start = Math.max(start, c1); } };
+  for (const road of world.roads) {
+    const along = road.w > road.d, from = along ? road.x : road.z, to = from + (along ? road.w : road.d), side = along ? road.z : road.x, width = along ? road.d : road.w;
+    const mine = junctions.filter(j => (along ? j.h : j.v) === road), span = j => along ? [j.x0, j.x1] : [j.z0, j.z1];
+    const wide = mine.map(j => [span(j)[0] - 9, span(j)[1] + 9]), mid = side + width / 2;
+    runs(from, to, wide, (p, len) => {
+      for (const off of along ? [-2, 2] : [-.5, .2]) rect(along, p, len, mid + off, .3, along ? C.line : C.dash);
+      for (let d = p + 1; d + 3 < p + len; d += 7) for (const off of [-6.7, 6.5]) rect(along, d, 3.5, mid + off, .25, C.line);
+    });
+    for (const [near, q] of [[true, side + 1], [false, side + width - 1.3]]) {   // edge lines open only on the side where a road joins
+      const open = mine.filter(j => along ? (near ? j.v.z < j.z0 - eps : j.v.z + j.v.d > j.z1 + eps) : true);
+      runs(from, to, open.map(span), (p, len) => rect(along, p, len, q, .3, C.line));
     }
   }
-  for (const j of junctions) fill(j.x0, j.z0, j.x1 - j.x0, j.z1 - j.z0, C.asphalt); // a clean junction: no lines through it
-  const zebra = (x0, z0, x1, z1, stripesAlongX) => {                    // pedestrian crossing: white stripes across the road
-    ctx.fillStyle = C.line;
-    if (stripesAlongX) for (let z = z0 + .6; z < z1 - .5; z += 1.8) ctx.fillRect(X(x0), Z(z), S(x1 - x0), S(.9));
-    else for (let x = x0 + .6; x < x1 - .5; x += 1.8) ctx.fillRect(X(x), Z(z0), S(.9), S(z1 - z0));
-  };
+  const stripes = (x0, z0, x1, z1, alongX) => { ctx.fillStyle = C.line;
+    if (alongX) for (let z = z0 + .6; z < z1 - .9; z += 1.8) ctx.fillRect(X(x0), Z(z), S(x1 - x0), S(.9));
+    else for (let x = x0 + .6; x < x1 - .9; x += 1.8) ctx.fillRect(X(x), Z(z0), S(.9), S(z1 - z0)); };
+  const line = (x, z, w, d) => { ctx.fillStyle = C.line; ctx.fillRect(X(x), Z(z), S(w), S(d)); };
   for (const j of junctions) {
-    const vx = (j.x0 + j.x1) / 2, hz = (j.z0 + j.z1) / 2, half = (j.x1 - j.x0) / 2 - 1, side = (j.z1 - j.z0) / 2 - 2.5;
-    const stop = (x, z, w, d) => { ctx.fillStyle = C.line; ctx.fillRect(X(x), Z(z), S(w), S(d)); };
-    if (j.v.z < j.z0 - eps) { zebra(j.x0, j.z0 - 6.5, j.x1, j.z0 - 3, false); stop(j.x0 + 1, j.z0 - 7.8, half, .6); }
-    if (j.v.z + j.v.d > j.z1 + eps) { zebra(j.x0, j.z1 + 3, j.x1, j.z1 + 6.5, false); stop(vx, j.z1 + 7.2, half, .6); }
-    const before = junctions.find(k => k.h === j.h && k.x1 <= j.x0 && j.x0 - k.x1 < 16), after = junctions.find(k => k.h === j.h && k.x0 >= j.x1 && k.x0 - j.x1 < 16);
-    if (before) { /* junctions this close get no crossing between them */ }
-    else if (j.h.x < j.x0 - eps) { zebra(j.x0 - 6.5, j.z0, j.x0 - 3, j.z1, true); stop(j.x0 - 7.8, hz + 1.5, .6, side); }
-    if (!after && j.h.x + j.h.w > j.x1 + eps) { zebra(j.x1 + 3, j.z0, j.x1 + 6.5, j.z1, true); stop(j.x1 + 7.2, j.z0 + 1.3, .6, side); }
+    const vx = (j.x0 + j.x1) / 2, hz = (j.z0 + j.z1) / 2, half = (j.x1 - j.x0) / 2 - 1, side = (j.z1 - j.z0) / 2 - 1.3;
+    const close = dir => junctions.some(k => k !== j && k.h === j.h && (dir < 0 ? k.x1 <= j.x0 && j.x0 - k.x1 < 20 : k.x0 >= j.x1 && k.x0 - j.x1 < 20));
+    if (j.v.z < j.z0 - eps) { stripes(j.x0 + 1, j.z0 - 6.5, j.x1 - 1, j.z0 - 3, false); line(j.x0 + 1, j.z0 - 8, half, .6); }
+    if (j.v.z + j.v.d > j.z1 + eps) { stripes(j.x0 + 1, j.z1 + 3, j.x1 - 1, j.z1 + 6.5, false); line(vx, j.z1 + 7.4, half, .6); }
+    if (!close(-1) && j.h.x < j.x0 - 9) { stripes(j.x0 - 6.5, j.z0 + 1, j.x0 - 3, j.z1 - 1, true); line(j.x0 - 8, hz, .6, side); }
+    if (!close(1) && j.h.x + j.h.w > j.x1 + 9) { stripes(j.x1 + 3, j.z0 + 1, j.x1 + 6.5, j.z1 - 1, true); line(j.x1 + 7.4, j.z0 + 1.3, .6, side); }
   }
 
   paintLotGround(ctx, X, Z, S, world, C);
@@ -910,6 +903,7 @@ function worldFrame(dt) {
   const car = state.cars.p1;
   const input = localInput(); // boost (Shift) and jump (F) work for any vehicle that has them: built in, or installed at the repair shop
   drive(car, input, dt, Date.now());
+  if (carModels.p1) carModels.p1.userData.steer = car.steer || 0;
   resolveWorldCollisions(car);
   car.x = worldClamp(car.x, 1, WORLD.width - 1); car.z = worldClamp(car.z, 1, WORLD.depth - 1);
   const model = carModels.p1; model.position.set(car.x, car.y || 0, car.z); model.rotation.y = car.angle;
