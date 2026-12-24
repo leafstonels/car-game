@@ -1058,12 +1058,14 @@ function drive(car, input, dt, now) {
     const throttle = topSpeed * -Math.log(CONFIG.drag); // the push that settles at exactly topSpeed once friction balances it
     car.speed += (input.up ? throttle : input.down ? -throttle * .75 : 0) * dt;
     car.speed *= Math.pow(CONFIG.drag, dt);
+    if ((input.down && car.speed > .5) || (input.up && car.speed < -.5)) car.speed -= Math.sign(car.speed) * vehicle.topSpeed * dt;   // brakes
   }
   const fastest = vehicle.topSpeed * Math.max(vehicle.boost?.speedMultiplier || 1, vehicle.jump?.leapSpeed || 1) * 1.1;
   car.speed = clamp(car.speed, -vehicle.topSpeed * .8, fastest);
   // With this camera's forward axis, positive yaw appears screen-left. Invert
   // the yaw signs so A steers left and D steers right for the player.
-  if (Math.abs(car.speed) > .25) car.angle += (input.left ? 1 : input.right ? -1 : 0) * vehicle.turnRate * (airborne ? .6 : 1) * dt * Math.sign(car.speed);
+  car.steer = (car.steer || 0) + ((input.left ? 1 : input.right ? -1 : 0) - (car.steer || 0)) * Math.min(1, dt * 7);   // the wheel turns even when stopped
+  car.angle += car.steer * clamp(car.speed / 4.5, -1, 1) * vehicle.turnRate * (airborne ? .6 : 1) * dt;   // but the car only turns as it rolls
   car.x += Math.sin(car.angle) * car.speed * dt; car.z += Math.cos(car.angle) * car.speed * dt;
   clampToArena(car);
 }
@@ -1310,7 +1312,7 @@ const desiredCamera = new THREE.Vector3();
 function followLocalCar(dt) {
   const viewed = state.cars[role === 'guest' ? 'p2' : 'p1']; if (!viewed) return;
   const forwardX = Math.sin(viewed.angle), forwardZ = Math.cos(viewed.angle);
-  desiredCamera.set(viewed.x - forwardX * 10.5, 6.5 + (viewed.y || 0) * .5, viewed.z - forwardZ * 10.5);
+  desiredCamera.set(viewed.x - forwardX * 8.2, 4.8 + (viewed.y || 0) * .5, viewed.z - forwardZ * 8.2);
   camera.position.lerp(desiredCamera, 1 - Math.exp(-dt * 6)); // same feel at 60 fps, but frame-rate independent
   cameraTarget.set(viewed.x + forwardX * 7, 1.25 + (viewed.y || 0) * .6, viewed.z + forwardZ * 7); camera.lookAt(cameraTarget);
 }
