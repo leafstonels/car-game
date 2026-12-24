@@ -89,7 +89,7 @@ function carLamps(model, n, braking) {
   u.rear.material.opacity = braking ? .7 : .2 * n;
 }
 function ownLights(n) {
-  const model = carModels.p1, car = state.cars.p1, braking = !!localInput().down && car.speed > .2;
+  const model = carModels.p1, car = state.cars.p1, braking = !!keys.s && car.speed > .2;   // read the key only: localInput() would use up the nitro and jump presses
   carLamps(model, n, braking);
   const { at } = model.userData, sin = Math.sin(car.angle), cos = Math.cos(car.angle), put = (v, x, y, z) => v.set(car.x + cos * x + sin * z, (car.y || 0) + y, car.z - sin * x + cos * z);
   heads.forEach((spot, i) => { const x = i ? at.side : -at.side; put(spot.position, x, at.y + .15, at.front); put(spot.target.position, x * 1.6, 0, at.front + 16); spot.intensity = 260 * n; });
