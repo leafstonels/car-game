@@ -669,16 +669,19 @@ function buildRepairBuilding(group, block, geo) {
 // R6 · THE OPEN-WORLD ABILITY CHIPS
 // ============================================================================
 // Two small chips by the speed readout while you drive in the open world: Shift (nitro / boost) and F (jump), only for a vehicle that has them.
-function repairAbilityHud(car) {
+function repairAbilityHud(car) {   // two bars above the speed: they refill while nitro and jump cool down
   const boost = rpEl('wa-boost'), jump = rpEl('wa-jump'); if (!boost || !jump) return;
+  const box = boost.parentNode;
+  if (!box.dataset.bars) {
+    box.dataset.bars = 1; document.querySelector('.speed-hud').prepend(box);
+    document.head.insertAdjacentHTML('beforeend', '<style>.game-panel.world-mode .speed-hud .world-abilities{position:static;display:flex;flex-direction:column;gap:5px;margin-bottom:8px}.speed-hud .wa{display:block;width:150px;padding:3px 8px;border:2px solid #10151f;border-radius:7px;font:800 11px Arial;text-align:left;color:#fff;text-shadow:0 1px 2px #000;background:linear-gradient(90deg,var(--c) var(--f),#10151fcc var(--f))}.speed-hud .wa.hidden{display:none}#wa-boost{--c:#2f86ff}#wa-jump{--c:#72c95a}</style>');
+  }
   const vehicle = vehicleOf(car), now = Date.now();
-  const chip = (el, show, name, key, readyAt, activeUntil) => {
-    el.classList.toggle('hidden', !show); if (!show) return;
-    const active = now < activeUntil, wait = Math.max(0, readyAt - now);
-    el.textContent = active ? `${name} ON` : wait > 0 ? `${key} · ${name} ${(wait / 1000).toFixed(1)}s` : `${key} · ${name}`; el.classList.toggle('ready', !active && wait <= 0); el.classList.toggle('active', active);
+  const bar = (el, ability, label, readyAt) => {
+    el.classList.toggle('hidden', !ability); if (!ability) return;
+    el.style.setProperty('--f', `${Math.round(100 * (1 - clamp((readyAt - now) / ability.cooldownMs, 0, 1)))}%`); if (el.textContent !== label) el.textContent = label;
   };
-  chip(boost, !!vehicle.boost, 'NITRO', 'SHIFT', car.boostReadyAt || 0, car.boostUntil || 0);
-  chip(jump, !!vehicle.jump, 'JUMP', 'F', car.jumpReadyAt || 0, vehicle.jump && car.jumpStartedAt ? car.jumpStartedAt + vehicle.jump.durationMs : 0);
+  bar(boost, vehicle.boost, '⚡ NITRO · SHIFT', car.boostReadyAt || 0); bar(jump, vehicle.jump, '⤒ JUMP · F', car.jumpReadyAt || 0);
 }
 
 // the other model cars use the 130's upgrades
