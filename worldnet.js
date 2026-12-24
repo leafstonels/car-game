@@ -5,16 +5,16 @@ const netNum = v => Number.isFinite(v) ? v : 0;
 const netUrl = (path, token) => rankedUrl(`world/players${path}`, token);
 
 async function netTick() {
-  if (!worldMode) { netStop(); return; }
+  if (!worldMode || !net.room) { netStop(); return; }   // only in a multiplayer room (home.js)
   if (net.busy || document.hidden || !RANKED || typeof hasLicence !== 'function' || !hasLicence() || !state?.cars?.p1) return;
   net.busy = true;
   try {
     const auth = await ensureAuth(), car = state.cars.p1, lic = loadLicence();
-    if (!worldMode) return;
+    if (!worldMode || !net.room) return;
     net.on = true; net.uid = auth.uid;
     if (!net.stream || net.token !== auth.idToken) netListen(auth.idToken);
     const round = v => Math.round(netNum(v) * 100) / 100;
-    const me = { n: lic.name, v: car.vehicle, c: garagePaintFor(car.vehicle), x: round(car.x), z: round(car.z), y: round(car.y), a: round(car.angle), s: round(car.speed),
+    const me = { r: net.room, j: net.joined, n: lic.name, v: car.vehicle, c: garagePaintFor(car.vehicle), x: round(car.x), z: round(car.z), y: round(car.y), a: round(car.angle), s: round(car.speed),
       lic: { idNo: lic.idNo, dob: lic.dob, sex: lic.sex, weight: lic.weight, issuedAt: lic.issuedAt || 0 } };
     const key = JSON.stringify(me);
     if (key === net.last && Date.now() - net.sentAt < 3000) return;   // parked: just a heartbeat
