@@ -487,7 +487,6 @@ function buildRepairBuilding(group, block, geo) {
   for (const [a, b] of spanCuts(f.z0, f.z1, cfg.frontGaps)) rb({ x0: f.x1 - 1.2, x1: f.x1, z0: a, z1: b }, 0, cfg.border.height, '#e4e0d4');   // curb at the back of the front sidewalk
   for (const r of geo.borders) rb(r, 0, cfg.border.height, '#e4e0d4');
   const tree = (x, z) => { part(new THREE.CylinderGeometry(.26, .32, 2.6, 8), std('#6b4a2b', { roughness: 1 }), x, 1.3, z); const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(2, 1), std('#4f9d4a', { roughness: .95, flatShading: true })); crown.position.set(x, 4.3, z); crown.castShadow = true; group.add(crown); };
-  for (const [x, z] of cfg.plaza.trees) tree(x, z);
   for (const [x, z] of cfg.plaza.lamps) { part(new THREE.CylinderGeometry(.14, .2, 7, 8), std('#3a424d', { metalness: .5 }), x, 3.5, z); part(new THREE.BoxGeometry(1.6, .22, .5), glowMat('#fff3c4', 1.1), x - .5, 7.1, z, false); }
   { const p = cfg.plaza.pylon, h = 9;                                                                                                       // the sign pylon by the lane
     part(new THREE.BoxGeometry(2.2, h, 1.2), std('#15181d'), p.x, h / 2, p.z);
