@@ -3,8 +3,34 @@ const ROOM_MAX = 6;
 const home = { open: false, leaving: 0, busy: false };
 net.room = ''; net.joined = 0;
 
-document.head.insertAdjacentHTML('beforeend', `<style>
-#home,#home-pop,#home-back{color:var(--ink);font-family:Arial,Helvetica,sans-serif}
+// Two looks for the home screen: dark (default) and light. Only one style sheet is on at a time.
+const sheet = css => document.head.appendChild(Object.assign(document.createElement('style'), { textContent: css }));
+const darkSheet = sheet(`#home,#home-pop,#home-back{--tx:#f4efe8;--amber:#ffb62e;--dark:#0c0b0f;color:var(--tx);font-family:"Instrument Sans",Arial,sans-serif}
+#home{position:absolute;inset:0;z-index:4;pointer-events:none;background:linear-gradient(0deg,#0c0b0fee,#0c0b0f00 38%);transition:opacity .45s}
+#home.gone{opacity:0;visibility:hidden}
+#home header{position:absolute;top:70px;width:100%;text-align:center}
+#home .eyebrow{color:var(--tx);text-shadow:0 2px 0 var(--dark)}
+#home h1{margin:0;font:400 clamp(2.6rem,8vw,6rem)/1 Anton,Impact,sans-serif;letter-spacing:.04em;text-shadow:0 4px 0 var(--dark)}
+#home nav,#home .play{position:absolute;bottom:calc(20px + env(safe-area-inset-bottom));display:flex;gap:10px;pointer-events:auto}
+#home nav{left:20px}#home .play{right:20px;flex-direction:column;width:min(300px,42vw)}
+#home button,#home-pop button,#home-back{font-weight:700;font-size:1rem;cursor:pointer;border:2px solid #ffffff2e;border-radius:10px;padding:12px 20px;background:#0c0b0fd9;color:var(--tx)}
+#home button:hover,#home-pop button:not(:disabled):hover,#home button:focus-visible,#home-back:hover{border-color:var(--amber)}
+#home .play button{font:400 clamp(1.2rem,3vw,2rem) Anton,Impact,sans-serif;letter-spacing:.06em;padding:14px}
+#home .play small{display:block;font:700 .65rem Arial,sans-serif}
+#home .play button:first-child,#home-pop button.go{background:var(--amber);border-color:var(--amber);color:var(--dark)}
+#home-pop{position:fixed;inset:0;z-index:55;display:flex;align-items:center;justify-content:center;padding:16px;background:#0c0b0fcc}
+#home-pop[hidden]{display:none}
+#home-pop section{width:min(560px,100%);max-height:88vh;overflow:auto;background:var(--dark);border:2px solid #ffffff24;border-top:4px solid var(--amber);border-radius:12px;box-shadow:none;padding:22px}
+#home-pop h2{margin:0 0 14px;font:400 2rem Anton,Impact,sans-serif;letter-spacing:.08em}
+#home-pop p,#home-pop li{line-height:1.55;color:#f4efe8b0}#home-pop b{color:var(--tx)}
+#home-pop .room{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #ffffff24}
+#home-pop button:disabled{opacity:.4;cursor:default}#home-pop .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+#home-back{position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:3;padding:8px 18px;border-radius:99px}
+.game-panel:not(.world-mode) #home-back,.home-open #home-back{display:none}
+.speed-hud,.world-abilities,.world-hint,.touch{transition:opacity .6s}
+.home-open .speed-hud,.home-open .world-abilities,.home-open .world-hint,.home-open .touch,.home-open .cf-map,.home-open .cf-job{opacity:0;pointer-events:none;visibility:hidden}
+@media(max-width:620px){#home nav{flex-direction:column;left:10px}#home .play{right:10px}#home button{padding:10px 14px}}
+`), lightSheet = sheet(`#home,#home-pop,#home-back{color:var(--ink);font-family:Arial,Helvetica,sans-serif}
 #home{position:absolute;inset:0;z-index:4;pointer-events:none;transition:opacity .45s}
 #home.gone{opacity:0;visibility:hidden}
 #home header{position:absolute;top:74px;width:100%;text-align:center}
@@ -43,7 +69,22 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .as-garage .dl-spec dd,.as-garage .dl-desc,.as-garage .dl-note{color:var(--ink)}
 .as-garage .dl-swatch.on{box-shadow:0 0 0 3px var(--paper),0 0 0 5px var(--ink)}
 @media(max-width:620px){#home nav{flex-direction:column;left:10px}#home .play{right:14px}#home button{padding:10px 14px}}
-</style>`);
+`);
+sheet('::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}');
+let light = false; try { light = localStorage.getItem('rr-theme') === 'light'; } catch (error) {}
+function applyTheme() { darkSheet.disabled = light; lightSheet.disabled = !light; }
+applyTheme();
+const themeLabel = () => light ? 'Switch to dark mode' : 'Switch to light mode';
+function toggleTheme(button) {
+  const swap = () => { light = !light; applyTheme(); button.textContent = themeLabel(); try { localStorage.setItem('rr-theme', light ? 'light' : 'dark'); } catch (error) {} };
+  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) { swap(); return; }
+  const box = button.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+  const reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  // the new look spreads out in a circle from the button
+  document.startViewTransition(swap).ready.then(() => document.documentElement.animate(
+    { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${reach}px at ${x}px ${y}px)`] },
+    { duration: 650, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
+}
 ui.game.querySelector('.canvas-wrap').insertAdjacentHTML('beforeend', `<div id="home" class="gone"><header><p class="eyebrow">ONLINE VEHICLE COMBAT</p><h1>ROAD <span>RUMBLE</span></h1></header>
 <nav><button data-home="garage">Garage</button><button data-home="options">Options</button><button data-home="about">About</button></nav>
 <div class="play"><button data-home="single">SINGLEPLAYER<small>DRIVE ON YOUR OWN</small></button><button data-home="multi">MULTIPLAYER<small>UP TO 6 DRIVERS</small></button></div></div>
@@ -126,14 +167,14 @@ const ABOUT = `<p>Road Rumble is a car combat game set in an open town.</p><ul>
 homeEl.addEventListener('click', event => {
   const what = event.target.closest('button')?.dataset.home; if (!what) return; event.target.closest('button').blur();
   if (what === 'garage') { shopOwnedOnly = true; document.querySelector('#dealership').classList.add('as-garage'); openDealership(); }
-  else if (what === 'options') popShow('Options', '<p>Options are coming soon.</p>');
+  else if (what === 'options') popShow('Options', `<p>Appearance</p><button data-pop="theme">${themeLabel()}</button>`);
   else if (what === 'about') popShow('About', ABOUT);
   else if (what === 'single') play('');
   else showRooms();
 });
 pop.addEventListener('click', event => {
   const { pop: action, room } = event.target.dataset;
-  if (action === 'close' || event.target === pop) popClose(); else if (action === 'refresh') showRooms(); else if (action === 'create') enterRoom(''); else if (room) enterRoom(decodeURIComponent(room));
+  if (action === 'theme') toggleTheme(event.target); else if (action === 'close' || event.target === pop) popClose(); else if (action === 'refresh') showRooms(); else if (action === 'create') enterRoom(''); else if (room) enterRoom(decodeURIComponent(room));
 });
 document.querySelector('#home-back').addEventListener('click', event => { event.target.blur(); openHome(); });
 
