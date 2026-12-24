@@ -674,12 +674,12 @@ function repairAbilityHud(car) {   // two bars above the speed: they refill whil
   const box = boost.parentNode;
   if (!box.dataset.bars) {
     box.dataset.bars = 1; document.querySelector('.speed-hud').prepend(box);
-    document.head.insertAdjacentHTML('beforeend', '<style>.game-panel.world-mode .speed-hud .world-abilities{position:static;display:flex;flex-direction:column;gap:5px;margin-bottom:8px}.speed-hud .wa{display:block;width:150px;padding:3px 8px;border:2px solid #10151f;border-radius:7px;font:800 11px Arial;text-align:left;color:#fff;text-shadow:0 1px 2px #000;background:linear-gradient(90deg,var(--c) var(--f),#10151fcc var(--f))}.speed-hud .wa.hidden{display:none}#wa-boost{--c:#2f86ff}#wa-jump{--c:#72c95a}</style>');
+    document.head.insertAdjacentHTML('beforeend', '<style>.game-panel.world-mode .speed-hud .world-abilities{position:absolute;left:auto;top:auto;right:0;bottom:calc(100% + 10px);transform:none;display:flex;flex-direction:column;gap:7px;width:100%;min-width:150px}.game-panel.world-mode .speed-hud .wa{display:flex;align-items:center;gap:6px;padding:0;margin:0;border:0;background:none;box-shadow:none;width:100%;height:14px}.speed-hud .wa::before{width:14px;text-align:center;font:900 14px Arial;color:var(--c);text-shadow:0 0 3px #000}.speed-hud .wa::after{content:"";flex:1;height:8px;border:1px solid #10151f;border-radius:9px;background:linear-gradient(90deg,var(--c) var(--f),#10151f99 var(--f))}.game-panel.world-mode .speed-hud .wa.hidden{display:none}#wa-boost{--c:#2f86ff}#wa-jump{--c:#5ed04a}#wa-boost::before{content:"⚡"}#wa-jump::before{content:"▲"}@media(pointer:coarse){.game-panel.world-mode .speed-hud .world-abilities{bottom:auto;top:calc(100% + 8px)}}</style>');
   }
   const vehicle = vehicleOf(car), now = Date.now();
   const bar = (el, ability, label, readyAt) => {
     el.classList.toggle('hidden', !ability); if (!ability) return;
-    el.style.setProperty('--f', `${Math.round(100 * (1 - clamp((readyAt - now) / ability.cooldownMs, 0, 1)))}%`); if (el.textContent !== label) el.textContent = label;
+    el.style.setProperty('--f', `${Math.round(100 * (1 - clamp((readyAt - now) / ability.cooldownMs, 0, 1)))}%`); if (el.title !== label) { el.textContent = ''; el.title = label; el.setAttribute('aria-label', label); }
   };
   bar(boost, vehicle.boost, '⚡ NITRO · SHIFT', car.boostReadyAt || 0); bar(jump, vehicle.jump, '⤒ JUMP · F', car.jumpReadyAt || 0);
 }
