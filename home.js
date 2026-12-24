@@ -97,20 +97,26 @@ function popShow(title, html) {
 }
 
 function openHome() {
-  home.open = true; home.leaving = 0; net.room = ''; releaseControls(); popClose();
+  home.open = true; home.leaving = 0; net.room = ''; releaseControls(); popClose(); document.querySelector('#full-map')?.classList.remove('open');
   placePlayerCar(worldSpawn()); showroomLock = arenaLock = repairLock = false;
   homeEl.classList.remove('gone'); ui.game.classList.add('home-open');
 }
-function play(room) {
+function play(room, others = []) {
   if (!home.open) return; popClose(); releaseControls(); clearActions();
   net.room = room; net.joined = Date.now();
+  if (others.length) {   // joining: take a random bay that has no parked car and no driver in it
+    const spot = worldSpawn(), taken = [...worldParkedCars(), ...others, spot];
+    const free = lotBays().filter(b => taken.every(c => Math.hypot(c.x - b.cx, c.z - b.cz) > 3));
+    const bay = free[Math.floor(Math.random() * free.length)];
+    if (bay) placePlayerCar({ x: bay.cx, z: bay.cz, angle: (bay.open === 'S' ? 0 : Math.PI) + lotTilt(WORLD) });
+  }
   home.open = false; home.leaving = .001; homeEl.classList.add('gone'); ui.game.classList.remove('home-open');
 }
 // The camera: facing the car's nose on the home screen, then swinging round to the chase view.
 function homeCamera(t) {
   const car = state.cars.p1, e = t * t * (3 - 2 * t), turn = car.angle + Math.PI * e, mix = (a, b) => a + (b - a) * e;
-  const far = mix(9 / Math.min(1, Math.max(.6, camera.aspect)), 10.5);
-  camera.position.set(car.x + Math.sin(turn) * far, mix(2.8, 6.5), car.z + Math.cos(turn) * far);
+  const far = mix(9 / Math.min(1, Math.max(.6, camera.aspect)), 8.2);
+  camera.position.set(car.x + Math.sin(turn) * far, mix(2.8, 4.8), car.z + Math.cos(turn) * far);
   cameraTarget.set(car.x + Math.sin(car.angle) * 7 * e, mix(.6, 1.25), car.z + Math.cos(car.angle) * 7 * e); camera.lookAt(cameraTarget);
 }
 const driveFrame = worldFrame;
@@ -136,8 +142,8 @@ async function findRooms() {
   const first = await look(); await new Promise(done => setTimeout(done, 3500)); const now = await look(), rooms = new Map();
   for (const [uid, p] of Object.entries(now)) {
     if (uid === auth.uid || !p.r || first[uid]?.t === p.t) continue;
-    const room = rooms.get(p.r) || { id: p.r, count: 0, names: [] };
-    room.count++; if (uid === p.r) room.names.unshift(cleanName(String(p.n))); else room.names.push(cleanName(String(p.n))); rooms.set(p.r, room);
+    const room = rooms.get(p.r) || { id: p.r, count: 0, names: [], spots: [] };
+    room.count++; room.spots.push({ x: p.x, z: p.z }); if (uid === p.r) room.names.unshift(cleanName(String(p.n))); else room.names.push(cleanName(String(p.n))); rooms.set(p.r, room);
   }
   return [...rooms.values()];
 }
@@ -154,13 +160,13 @@ async function enterRoom(id) {
   if (home.busy) return; home.busy = true;
   try {
     if (!id) play((await ensureAuth()).uid);
-    else { const room = (await findRooms()).find(r => r.id === id); if (pop.hidden) return; if (room && room.count < ROOM_MAX) play(id); else showRooms(room ? 'That room is full now.' : 'That room has closed.'); }
+    else { const room = (await findRooms()).find(r => r.id === id); if (pop.hidden) return; if (room && room.count < ROOM_MAX) play(id, room.spots); else showRooms(room ? 'That room is full now.' : 'That room has closed.'); }
   } catch (error) { console.warn(error); showRooms('Could not join. Try again.'); } finally { home.busy = false; }
 }
 
 const ABOUT = `<p>Road Rumble is a car combat game set in an open town.</p><ul>
 <li><b>Drive:</b> W A S D. <b>Fire:</b> hold the right mouse button. <b>Boost:</b> Shift. <b>Jump:</b> F (cars that have them). On phones, use the on-screen buttons.</li>
-<li>Drive onto the <b>gold platform</b> at the dealership to buy cars.</li><li>Drive onto the <b>lift</b> at the repair shop to upgrade them.</li>
+<li><b>Map:</b> M opens the whole town, Z enlarges the small map.</li><li>Drive onto the <b>gold platform</b> at the dealership to buy cars.</li><li>Drive onto the <b>lift</b> at the repair shop to upgrade them.</li>
 <li>Drive onto the <b>red disc</b> at the arena for 1v1 matches and bets. The last car standing wins.</li>
 <li><b>Singleplayer</b> is your own town. <b>Multiplayer</b> shares it with up to ${ROOM_MAX} drivers; you can see each other, but not shoot or collide.</li></ul>
 <p style="font-size:.75rem">Car models: “130” and “Pan” by mononofu, “BMW E46” by ROH3D (all CC BY 4.0), “Whiplash” by Tryc. All from Sketchfab.</p>`;
