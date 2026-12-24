@@ -32,13 +32,24 @@ function setSky(n) {
   hemi.intensity = 2.8 - 1.9 * n; sun.intensity = 2.6 - 2.3 * n;
   lampGlow.color.set('#6b6f76').lerp(new THREE.Color('#fff0b8'), n); poolGlow.opacity = .35 * n; halo.opacity = .9 * n; headHalo.opacity = .85 * n; beamGlow.opacity = .16 * n; shaftGlow.opacity = .09 * n;
 }
+// The openings into every business and the car park, so no street light stands in one.
+function atEntrance(x, z) {
+  const doors = [[206, 222, 92, 99], [384, 400, 92, 99]];   // the cafe's two driveways: [x0, x1, z0, z1]
+  for (const cfg of [WORLD.dealership, WORLD.arena, WORLD.repair]) {
+    const f = buildingRect(blockById(cfg.block));
+    for (const [side, spans] of Object.entries(cfg.border.gaps)) for (const [a, b] of spans)
+      doors.push(side === 'W' ? [f.x0, f.x0, a, b] : side === 'E' ? [f.x1, f.x1, a, b] : side === 'N' ? [a, b, f.z0, f.z0] : [a, b, f.z1, f.z1]);
+  }
+  for (const gate of WORLD.gates.filter(g => blockById(g.block).type === 'lot')) { const p = gatePoint(gate), half = WORLD.lot.gateWidth / 2; doors.push([p.x, p.x, p.z - half, p.z + half]); }
+  return doors.some(([x0, x1, z0, z1]) => x > x0 - 5 && x < x1 + 5 && z > z0 - 5 && z < z1 + 5);
+}
 function buildStreetLights() {
-  const spots = [], roads = WORLD.roads, onRoad = (x, z) => roads.some(r => x > r.x - .8 && x < r.x + r.w + .8 && z > r.z - .8 && z < r.z + r.d + .8);
+  const spots = [], roads = WORLD.roads, onRoad = (x, z) => roads.some(r => x > r.x - .3 && x < r.x + r.w + .3 && z > r.z - .3 && z < r.z + r.d + .3);
   for (const r of roads) {
     const along = r.w > r.d, length = along ? r.w : r.d, width = along ? r.d : r.w;
     for (let p = 12, i = 0; p < length - 6; p += 26, i++) {
-      const q = i % 2 ? width + 1.6 : -1.6, x = along ? r.x + p : r.x + q, z = along ? r.z + q : r.z + p;
-      if (!onRoad(x, z) && x > 2 && z > 2 && x < WORLD.width - 2 && z < WORLD.depth - 2) spots.push({ x, z, dx: along ? 0 : (i % 2 ? -1 : 1), dz: along ? (i % 2 ? -1 : 1) : 0 });
+      const q = i % 2 ? width + .5 : -.5, x = along ? r.x + p : r.x + q, z = along ? r.z + q : r.z + p;
+      if (!onRoad(x, z) && !atEntrance(x, z) && x > 2 && z > 2 && x < WORLD.width - 2 && z < WORLD.depth - 2) spots.push({ x, z, dx: along ? 0 : (i % 2 ? -1 : 1), dz: along ? (i % 2 ? -1 : 1) : 0 });
     }
   }
   street = new THREE.Group();
@@ -63,21 +74,19 @@ function carLamps(model, n, braking) {
   const key = model.userData.wheels || model;
   if (model.userData.lampKey !== key) {
     if (model.userData.lamps) model.remove(model.userData.lamps);
-    const at = carShape(model), g = new THREE.Group(), red = new THREE.MeshBasicMaterial({ color: '#5a0b08' }), redHalo = new THREE.SpriteMaterial(glowing({ map: soft, color: '#ff2a1a' })), front = [];
+    const at = carShape(model), g = new THREE.Group(), front = [];
     for (const x of [-at.side, at.side]) {
-      const bulb = new THREE.Mesh(new THREE.BoxGeometry(.38, .14, .06), new THREE.MeshBasicMaterial({ color: '#f4f8ff' })); bulb.position.set(x, at.y, at.front);
-      const glow = new THREE.Sprite(headHalo); glow.position.set(x, at.y, at.front + .1); glow.scale.set(1.3, 1.3, 1);
-      const beam = new THREE.Mesh(cone(1.3, 9).rotateX(-Math.PI / 2), beamGlow); beam.position.copy(glow.position); beam.rotation.x = .06;
-      const stop = new THREE.Mesh(new THREE.BoxGeometry(.45, .14, .06), red); stop.position.set(x, at.y + .1, at.rear);
-      const stopGlow = new THREE.Sprite(redHalo); stopGlow.position.set(x, at.y + .1, at.rear - .08);
-      front.push(glow, beam); g.add(bulb, glow, beam, stop, stopGlow);
+      const beam = new THREE.Mesh(cone(1.3, 9).rotateX(-Math.PI / 2), beamGlow); beam.position.set(x, at.y, at.front); beam.rotation.x = .06;
+      front.push(beam); g.add(beam);
     }
-    Object.assign(model.userData, { lampKey: key, lamps: g, at, red, redHalo, front }); model.add(g);
+    // no lamp shapes at the back either: just red light lying on the road
+    const rear = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial(glowing({ map: soft, color: '#ff2a1a' })));
+    rear.position.set(0, .1, at.rear - 1.2); g.add(rear);
+    Object.assign(model.userData, { lampKey: key, lamps: g, at, rear, front }); model.add(g);
   }
   const u = model.userData, dark = n > .35;
   u.lamps.visible = true; for (const o of u.front) o.visible = dark;
-  u.red.color.set(braking ? '#ff3322' : dark ? '#b0140c' : '#5a0b08');
-  u.redHalo.opacity = braking ? 1 : .5 * n; for (const o of u.lamps.children) if (o.material === u.redHalo) o.scale.setScalar(braking ? 1.7 : .9);
+  u.rear.material.opacity = braking ? .7 : .2 * n;
 }
 function ownLights(n) {
   const model = carModels.p1, car = state.cars.p1, braking = !!localInput().down && car.speed > .2;
