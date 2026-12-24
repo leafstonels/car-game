@@ -247,6 +247,7 @@ function showroomFrame(now) {
 let shopOpen = false, shopIndex = 0, shopMode = 'details', shopRaf = 0, shopLast = 0, shopWired = false, shopMoneyShown = 0, shopMoneyRaf = 0, shopMessage = '', shopMessageTimer = 0;
 const shopPaintChoice = {};                    // the colour currently shown for each car (what you would get if you buy it)
 const dealershipOpen = () => shopOpen;
+let shopOwnedOnly = false;   // true when opened as the home screen's garage
 
 function shopCurrent() {
   const item = SHOP_CARS[shopIndex], vehicle = vehicleById(item.id), owned = !!garage.owned[item.id];
@@ -297,7 +298,7 @@ function shopRender(animateMoney = true) { // everything on the screen that depe
   shopMarkSwatch(colour); shopShowMoney(animateMoney); shopNoteRefresh();
 }
 function shopStep(direction) { // arrows: show the next / previous car
-  const next = (shopIndex + direction + SHOP_CARS.length) % SHOP_CARS.length; if (next === shopIndex) return;
+  let next = shopIndex; do next = (next + direction + SHOP_CARS.length) % SHOP_CARS.length; while (shopOwnedOnly && next !== shopIndex && !garage.owned[SHOP_CARS[next].id]); if (next === shopIndex) return;
   shopIndex = next; const { item, colour } = shopCurrent();
   showroomShow(item.id, colour, direction); shopRenderSwatches(); shopRender(false);
   const name = dlEl('dl-name'); name.classList.remove('swap'); void name.offsetWidth; name.classList.add('swap');
@@ -331,6 +332,7 @@ function shopWire() {
 }
 function openDealership() {
   if (shopOpen || !garage) return;
+  dlEl('dl-back').textContent = shopOwnedOnly ? '‹ Back to home' : '‹ Back to the street';
   shopWire(); if (!sr) { try { showroomCreate(); } catch (error) { console.error('The dealership could not start its 3D view:', error); sr = null; return; } }
   const car = state?.cars?.p1; if (car) car.speed = 0; releaseControls();
   shopOpen = true; shopMessage = ''; shopIndex = Math.max(0, SHOP_CARS.findIndex(item => item.id === garage.equipped));
