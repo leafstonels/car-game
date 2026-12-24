@@ -411,8 +411,6 @@ function buildDealershipBuilding(group, block, geo) {
   for (const r of geo.borders) rb(r, 0, cfg.border.height, '#e4e0d4');
   const p = geo.planter; rb(p, 0, .35, '#8a8f98'); rb({ x0: p.x0 + .35, x1: p.x1 - .35, z0: p.z0 + .35, z1: p.z1 - .35 }, .35, 1.25, '#3f8f3a', { roughness: 1 });
   const tree = (x, z) => { worldBox(group, [.5, 2.6, .5], '#6b4a2b', [x, 1.3, z], { cast: true }); const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(2, 1), new THREE.MeshStandardMaterial({ color: '#4f9d4a', roughness: .95, flatShading: true })); crown.position.set(x, 4.3, z); crown.castShadow = true; group.add(crown); };
-  for (const z of [134, 146, 158, 170, 214]) tree(block.x + 2, z);
-  for (const x of [346, 388, 402, 418]) tree(x, f.z1 + 2);
 
   // ---- cars for sale on the forecourt ----
   for (const car of geo.cars) { const model = makeVehicleModel(vehicleById(car.vehicle), 'p1', '', car.colour); model.position.set(car.x, 0, car.z); model.rotation.y = car.angle; group.add(model); }
