@@ -444,8 +444,6 @@ function buildArenaBuilding(group, block, geo) {
     for (const [dx, dz] of [[-w * .38, c], [w * .38, -c], [0, c + .3]]) { const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 1), new THREE.MeshStandardMaterial({ color: '#357a35', roughness: 1, flatShading: true })); bush.position.set(cx + dx, 1.4, cz + dz); bush.castShadow = true; group.add(bush); }
   }
   const inGap = (list, v, pad = 3) => (list || []).some(([a, b]) => v > a - pad && v < b + pad);
-  for (let x = 12; x < outer.x1; x += 16) { tree(x, outer.z0 + 2, .9); if (!inGap(gaps.S, x)) tree(x, outer.z1 - 2, .9); }
-  for (let z = 14; z < outer.z1; z += 16) { tree(outer.x0 + 2, z, .9); if (!inGap(gaps.E, z)) tree(outer.x1 - 2, z, .9); }
 
   // ---- the stadium: walls, gate towers, lintel ----
   const wallH = H.height, towerH = towerCfg.height, hallRect = { x0: H.x0, x1: H.x1, z0: H.z0, z1: H.z1 };
