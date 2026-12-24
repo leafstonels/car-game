@@ -485,5 +485,4 @@ function buildDealershipBuilding(group, block, geo) {
   const platform = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.8, .7, 40), new THREE.MeshStandardMaterial({ color: '#e8ecf2', metalness: .4, roughness: .35 })); platform.position.set(W.x0 + 9, wH + 1.15, (L.z0 + L.z1) / 2); platform.castShadow = true; group.add(platform);
   dealershipRoofCar = new THREE.Group(); const display = makeVehicleModel(vehicleById('roadster'), 'p1', '', '#d62f2f'); display.scale.setScalar(1.35); dealershipRoofCar.add(display);
   dealershipRoofCar.position.copy(platform.position).y += .35; group.add(dealershipRoofCar);                   // a car turning on the roof (it and the gold platform are the only things here that move)
-  const sign = makeSign(block.label, ''), width = 26; sign.scale.set(width, width * 168 / 512, 1); sign.position.set((S.x0 + S.x1) / 2, sH + 9, sMid); group.add(sign);
 }
