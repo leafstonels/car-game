@@ -4,7 +4,8 @@ const CAFE_LEVELS = [ // time = road distance / your top speed x slack + spare s
   { name: 'EASY', slack: 3, spare: 20, mult: .6 }, { name: 'NORMAL', slack: 1.8, spare: 8, mult: 1.6 }, { name: 'HARD', slack: 1.25, spare: 3, mult: 3 }];
 const CAFE_PLACES = [['Arena road', 193, 24], ['East road', 413, 26], ['Repair Flow corner', 152, 112], ['West avenue', 152, 268], ['Dealership street', 420, 235], ['East avenue', 322, 205], ['South street', 46, 235], ['Arena front', 46, 111]];
 const CAFE_ORDERS = ['2 iced lattes + cinnamon roll', 'Flat white + banana bread', '3 cappuccinos', 'Matcha latte + croissant', 'Mocha + 4 cookies'];
-const CAFE_TABLES = [[266, 49], [283, 49], [321, 49], [338, 49], [265, 12], [341, 12]];
+const CAFE_TABLES = [[266, 49], [283, 49], [321, 49], [338, 49], [265, 12], [341, 12], [266, 59], [283, 59], [321, 59], [338, 59], [283, 40], [321, 40]];
+const CAFE_HEDGES = [[214, 235, 68, 71], [372, 392, 68, 71]];   // planters on the sand-coloured strips by the car parks
 const CAFE_CARS = [214, 235, 371, 392].flatMap((x, c) => [0, 1, 2, 3, 4, 5, 6, 7, 8].filter(i => !((x === 235 || x === 371) && (i === 3 || i === 4))).map(i => ({ x, z: 8 + i * 6.5, full: (i + c) % 3 !== 0, colour: ['#e0b83a', '#4aa36a', '#7a5ac8', '#d9d9d9', '#303a46', '#e07a3a', '#3a7ad9', '#c24d6a'][(i * 3 + c) % 8] })));
 const CAFE_FENCES = [[210, 239, 64, 65], [368, 396, 64, 65]];
 const CAFE_CURBS = [[217, 389, 92, 93], [209, 210, 5, 74], [396, 397, 5, 74], [209, 397, 4, 5]];   // straight kerbs: the front (garden), the two sides, the back (all end exactly on each other's corners)
@@ -12,10 +13,10 @@ const CAFE_BEND = [[206, 1], [400, -1]].map(([edge, dir]) => Array.from({ length
 function cafeSolids() {
   const b = (x0, x1, z0, z1, kind = 'building') => ({ x0, x1, z0, z1, kind });
   return [b(255, 352, 5, 6), b(255, 256, 6, 20), b(255, 256, 38, 64), b(351, 352, 6, 20), b(351, 352, 38, 64), b(256, 351, 64, 65), b(278, 328, 6, 14),
-    ...CAFE_FENCES.map(f => b(...f)), ...CAFE_CURBS.map(f => b(...f, 'curb')), ...CAFE_BEND.flatMap(pts => pts.slice(1).map((q, i) => { const p = pts[i]; return b(Math.min(p[0], q[0]) - .5, Math.max(p[0], q[0]) + .5, Math.min(p[1], q[1]) - .5, Math.max(p[1], q[1]) + .5, 'curb'); })), b(217, 389, 87, 92), b(290, 314, 57, 64), ...CAFE_TABLES.map(([x, z]) => b(x - 4, x + 4, z - 1.2, z + 1.2)),
+    ...CAFE_FENCES.map(f => b(...f)), ...CAFE_HEDGES.map(f => b(...f)), ...CAFE_CURBS.map(f => b(...f, 'curb')), ...CAFE_BEND.flatMap(pts => pts.slice(1).map((q, i) => { const p = pts[i]; return b(Math.min(p[0], q[0]) - .5, Math.max(p[0], q[0]) + .5, Math.min(p[1], q[1]) - .5, Math.max(p[1], q[1]) + .5, 'curb'); })), b(217, 389, 87, 92), b(290, 314, 57, 64), ...CAFE_TABLES.map(([x, z]) => b(x - 4, x + 4, z - 1.2, z + 1.2)),
     ...CAFE_CARS.filter(c => c.full).map(c => b(c.x - 2.85, c.x + 2.85, c.z - 1.75, c.z + 1.75, 'parked-car'))];
 }
-let cafeJob = null, cafeMenu = null, cafeLock = false, cafeMark = null, cafeArrow = null, cafeUi = null;
+let cafeWaiter = null, cafeJob = null, cafeMenu = null, cafeLock = false, cafeMark = null, cafeArrow = null, cafeUi = null;
 const cafeOpen = () => !!cafeMenu;
 
 function buildCafe(g) {
@@ -65,6 +66,34 @@ function buildCafe(g) {
   box(253, 354, 34.3, 35.7, 19.9, .8, wood);
   const gable = new THREE.Shape(); gable.moveTo(-30, 0); gable.lineTo(30, 0); gable.lineTo(0, 12);
   for (const x of [255.5, 351.5]) mesh(new THREE.ShapeGeometry(gable), wall, x, 8, 35).rotation.y = Math.PI / 2;
+  for (const [a, c, d, e] of CAFE_HEDGES) { box(a, c, d, e, .14, .35, '#8a8f98'); box(a + .35, c - .35, d + .35, e - .35, .49, .9, '#3f8f3a'); }
+  // people: the same body as the repair-flow mechanic, dressed for the cafe
+  const person = (x, z, y, angle, top, legs, hat, apron, extra) => {
+    const who = new THREE.Group(), bit = (geo, c, px, py, pz, parent = who) => { const m = new THREE.Mesh(geo, mat(c)); m.position.set(px, py, pz); parent.add(m); return m; }, cube = (w, h, d) => new THREE.BoxGeometry(w, h, d), skin = '#e0b48c';
+    for (const side of [-1, 1]) { bit(cube(.32, .95, .34), legs, side * .2, .55, 0); bit(cube(.34, .16, .5), '#1b1d22', side * .2, .08, .06); }
+    bit(cube(.82, 1, .46), top, 0, 1.52, 0); bit(cube(.6, 1.05, .05), apron, 0, 1.25, .26); bit(new THREE.SphereGeometry(.27, 12, 10), skin, 0, 2.32, 0);
+    if (extra === 'chef') bit(new THREE.CylinderGeometry(.34, .25, .5, 12), hat, 0, 2.72, 0); else { bit(new THREE.CylinderGeometry(.29, .29, .14, 12), hat, 0, 2.52, 0); bit(cube(.3, .05, .3), hat, 0, 2.48, .26); }
+    for (const side of [-1, 1]) { const arm = new THREE.Group(); arm.position.set(side * .54, 1.92, 0); arm.rotation.x = extra === 'tray' && side === 1 ? -1.45 : -.1; who.add(arm); bit(cube(.22, .85, .22), top, 0, -.42, 0, arm); bit(new THREE.SphereGeometry(.13, 8, 8), skin, 0, -.9, 0, arm); }
+    if (extra === 'tray') { bit(new THREE.CylinderGeometry(.5, .5, .06, 14), '#c8ced8', .54, 1.92, 1); for (const d of [-.18, .18]) bit(new THREE.CylinderGeometry(.11, .09, .28, 8), '#f3e9d2', .54 + d, 2.1, 1); }
+    who.position.set(x, y, z); who.rotation.y = angle; g.add(who); return who;
+  };
+  person(299, 61.8, .1, 0, '#f4f4f0', '#2a2e34', '#ffffff', '#c96f63', 'chef');   // takeaway kitchen
+  box(299.5, 306.5, 7.5, 9.3, .1, .9, wood);   // a step so the barista shows over the tall counter
+  person(303, 8.4, 1, 0, '#2f5d50', '#2a2e34', '#2b1b12', '#e8dccb');            // behind the drinks counter
+  cafeWaiter = person(302, 44.6, .14, Math.PI / 2, '#f4f4f0', '#1b1d22', '#7a2f2a', '#1b1d22', 'tray');
+  // HIDDEN GEMS lettering: outside, left of each entrance (glows after dark), and inside on both roof gables
+  const lettering = (w, h, x, y, z, turn, back, ink) => { const c = document.createElement('canvas'); c.width = 1024; c.height = Math.round(1024 * h / w); const t = c.getContext('2d');
+    if (back) { t.fillStyle = back; t.fillRect(0, 0, c.width, c.height); } t.fillStyle = ink; t.textAlign = 'center'; t.textBaseline = 'middle'; t.font = `${Math.round(c.height * .68)}px Anton, Impact, sans-serif`; t.fillText('HIDDEN GEMS', 512, c.height * .54);
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true })); p.position.set(x, y, z); p.rotation.y = turn; g.add(p); };
+  const east = Math.PI / 2;
+  for (const [x, z, turn, out] of [[352.1, 51, east, 1], [254.9, 13, -east, -1]]) { lettering(12, 2.6, x, 4.6, z, turn, '#2b1b12', '#fff3df'); nightPlane(g, 17, 6, x + out * .12, 4.6, z, turn); }
+  lettering(24, 4, 255.62, 11.6, 35, east, null, '#2b1b12'); lettering(24, 4, 351.38, 11.6, 35, -east, null, '#2b1b12');
+  // entrances: timber posts, a striped awning and two lanterns on each drive-through doorway
+  for (const [x, out] of [[352, 1], [255, -1]]) {
+    for (const z of [20, 38]) { box(x - .4, x + .4, z - .5, z + .5, 0, 7, wood); box(x + out * .7 - .3, x + out * .7 + .3, z - .3, z + .3, 4.6, .8, '#ffd98a').material.emissive.set('#ffb545'); nightPlane(g, 4, 4, x + out * 1.1, 5, z, out * east); }
+    for (let i = 0; i < 10; i++) { const cloth = worldBox(g, [3.4, .2, 1.9], i % 2 ? '#f3e9d2' : '#2f5d50', [x + out * 1.5, 7, 19.5 + i * 1.9 + .95], { cast: false }); cloth.rotation.z = -out * .35; }
+  }
+  nightPlane(g, 22, 8, 302, 4, 90.55, 0); nightPlane(g, 22, 12, 302, .2, 93, null);   // the garden board lights up
   // takeout pointers: orange chevrons, a stop line and a bouncing arrow at the window
   const chevron = (x, z, turn) => { const v = new THREE.Group(); v.position.set(x, .2, z); v.rotation.y = turn;
     for (const s of [-1, 1]) { const bar = new THREE.Mesh(new THREE.BoxGeometry(.7, .05, 3.2), new THREE.MeshBasicMaterial({ color: '#ff8a1f' })); bar.position.x = s * 1.1; bar.rotation.y = -s * .75; v.add(bar); } g.add(v); };
@@ -83,15 +112,29 @@ function buildCafe(g) {
 function cafeHud() {
   if (cafeUi) return cafeUi;
   const style = document.createElement('style'); style.textContent = `.cf-map,.cf-job{position:absolute;z-index:3;display:none;border:2px solid #10151f;background:#10151fe6;color:#fff3df}.world-mode .cf-map{display:block;left:16px;bottom:16px;width:260px!important;height:auto!important;border-radius:10px;cursor:pointer}.world-mode .cf-map.big{width:min(90%,640px)!important}@media(max-width:620px){.world-mode .cf-map:not(.big){width:160px!important}}.world-mode .cf-job{display:block;left:50%;top:76px;transform:translateX(-50%);padding:8px 16px;border-radius:99px;font-weight:800;white-space:nowrap}.world-mode .cf-job:empty{display:none}.world-mode .world-hint{bottom:200px}.world-mode .world-abilities{bottom:240px}
-.cf-menu{position:fixed;inset:0;z-index:50;color:#f4efe8;font-family:'Instrument Sans',sans-serif}.cf-menu button{border:2px solid rgba(255,255,255,.14);border-radius:10px;background:rgba(0,0,0,.3);color:inherit;font:inherit;cursor:pointer;padding:9px 20px;transition:transform .15s,border-color .15s,background .2s}.cf-menu button:hover:enabled{border-color:#ffb62e;transform:translateY(-3px)}.cf-menu button:disabled{opacity:.4;cursor:not-allowed}.cf-win{position:absolute;inset:0;box-sizing:border-box;display:flex;flex-direction:column;padding:24px clamp(14px,4vw,56px);background:radial-gradient(ellipse at 50% -10%,#e5483f55,transparent 60%),#0c0b0f}.cf-win.in{animation:cf-fade .35s}.cf-win>b{font:clamp(2rem,6vw,3.6rem) Anton,sans-serif;letter-spacing:.03em;text-transform:uppercase}.cf-menu .cf-x{position:absolute;right:18px;top:18px;color:#e5483f;border-color:#e5483f;padding:6px 14px}.cf-menu nav{display:flex;gap:8px;margin:14px 0}.cf-menu nav button{font:1.15rem Anton,sans-serif;letter-spacing:.08em}.cf-menu nav .on{background:#ffb62e;border-color:#ffb62e;color:#0c0b0f;animation:cf-pop .3s}.cf-grid{flex:1;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));align-content:start;gap:18px;padding:18px;border:2px solid rgba(255,255,255,.14);border-radius:12px;background:rgba(0,0,0,.3)}.cf-menu .cf-card{text-align:left;padding:16px;animation:cf-slide .35s backwards}.cf-items{border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:10px;margin:10px 0;min-height:90px}.cf-items p,.cf-row{display:flex;justify-content:space-between;margin:3px 0}.cf-menu em{font-style:normal;color:#ffb62e;font-weight:800}.cf-menu i{font-style:normal;color:#e5483f}.cf-veil{position:fixed;inset:0;display:grid;place-items:center;background:#000b;animation:cf-fade .2s}.cf-pop{position:relative;width:min(92vw,420px);box-sizing:border-box;padding:22px;background:#0c0b0f;border:2px solid #ffb62e;border-radius:14px;text-align:center;animation:cf-pop .25s}.cf-pop .cf-x{right:10px;top:10px}.cf-pop .cf-items,.cf-row{text-align:left}.cf-menu .cf-go{width:100%;margin-top:14px;background:#ffb62e;border-color:#ffb62e;color:#0c0b0f;font-weight:800}@keyframes cf-fade{from{opacity:0}}@keyframes cf-slide{from{opacity:0;transform:translateX(60px)}}@keyframes cf-pop{from{opacity:0;transform:scale(.85)}}`;
+.cf-menu{animation:cf-fade .3s;font-family:'Instrument Sans',sans-serif}.cf-menu button{color:inherit;font:inherit;cursor:pointer}.cf-menu button:disabled{opacity:.4;cursor:not-allowed}
+.cf-menu .cf-back{padding:10px 30px;border:0;border-radius:12px;background:#ffb62e;color:#0c0b0f;font:1.15rem Anton,sans-serif;letter-spacing:.07em;opacity:1}
+.cf-row3{position:relative;z-index:1;flex:1;min-height:0;display:flex;gap:14px;padding:clamp(12px,2.4vh,26px) clamp(10px,4vw,56px)}
+.cf-lane{display:flex;flex:1 1 0;min-width:0;overflow:hidden;border:1px solid var(--ah-line);border-radius:18px;background:rgba(0,0,0,.28);transition:flex-grow .6s cubic-bezier(.2,.8,.2,1),border-color .4s}
+.cf-row3:has(.on) .cf-lane{flex:0 0 clamp(62px,11vw,170px);transition:flex .6s cubic-bezier(.2,.8,.2,1),border-color .4s}.cf-row3:has(.on) .cf-lane.on{flex:1 1 100%;border-color:#ffb62e}
+.cf-menu .cf-gate{flex:0 0 100%;display:flex;justify-content:space-between;align-items:stretch;gap:10px;padding:clamp(12px,3vh,30px) clamp(8px,1.6vw,24px);border:0;background:none;text-align:left;overflow:hidden;transition:flex-basis .6s,background .3s}
+.cf-menu .cf-gate:hover{background:linear-gradient(180deg,rgba(255,182,46,.13),transparent 70%)}.cf-menu .on .cf-gate{flex-basis:clamp(62px,11vw,170px)}.on .ah-word{color:#ffb62e;-webkit-text-stroke-color:#ffb62e}
+.cf-row3:has(.on) .ah-gate-text{display:none}
+.cf-list{flex:1;min-width:0;overflow:auto;border-left:1px solid var(--ah-line);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}.on .cf-list{opacity:1;visibility:visible;transition:opacity .4s .25s,visibility 0s .25s}
+.cf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:14px;padding:16px}.cf-menu .cf-card{text-align:left;padding:16px;border:1px solid var(--ah-line);border-radius:14px;background:rgba(0,0,0,.3);transition:transform .15s,border-color .15s}.cf-menu .cf-card:hover:enabled{border-color:#ffb62e;transform:translateY(-3px)}
+.cf-items{border-top:1px solid rgba(255,255,255,.14);padding-top:8px;margin:8px 0;min-height:80px}.cf-items p,.cf-row{display:flex;justify-content:space-between;margin:3px 0}.cf-menu em{font-style:normal;color:#ffb62e;font-weight:800}.cf-menu i{font-style:normal;color:#e5483f}
+.cf-veil{position:fixed;inset:0;z-index:5;display:grid;place-items:center;background:#000b;animation:cf-fade .2s}.cf-pop{position:relative;width:min(92vw,420px);box-sizing:border-box;padding:22px;background:#0c0b0f;border:2px solid #ffb62e;border-radius:14px;text-align:center}.cf-menu .cf-x{position:absolute;right:10px;top:10px;padding:4px 12px;border:2px solid #e5483f;border-radius:8px;background:none;color:#e5483f}.cf-pop .cf-items,.cf-row{text-align:left}.cf-menu .cf-go{width:100%;margin-top:14px;padding:10px;border:0;border-radius:10px;background:#ffb62e;color:#0c0b0f;font-weight:800}@keyframes cf-fade{from{opacity:0}}.cf-row3 .ah-word{font-size:clamp(2.2rem,min(12vh,9vw),8rem)}@media(max-width:620px){.cf-row3{gap:8px}.cf-row3 .ah-gate-text{display:none}}`;
   document.head.append(style);
   const host = worldEl('world-hint').parentNode, map = document.createElement('canvas'), job = document.createElement('div');
   map.className = 'cf-map'; map.width = 520; map.height = 340; job.className = 'cf-job'; host.append(map, job);
   map.onclick = () => map.classList.toggle('big');
-  addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (cafeMenu) { if (e.key === 'Escape') { const veil = cafeMenu.querySelector('.cf-veil'); if (veil) veil.remove(); else cafeClose(); } else if (['1', '2', '3'].includes(e.key)) cafeMenu.querySelectorAll('nav button')[e.key - 1]?.click(); } else if (worldMode && !ui.game.classList.contains('home-open')) { if (e.code === 'KeyZ') map.classList.toggle('big'); else if (e.code === 'KeyM') fullMap().classList.toggle('open'); else if (e.key === 'Escape') fullMap().classList.remove('open'); } });
+  addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (cafeMenu) { if (e.key === 'Escape') { const veil = cafeMenu.querySelector('.cf-veil'); if (veil) veil.remove(); else cafeClose(); } else if (['1', '2', '3'].includes(e.key)) cafeMenu.querySelectorAll('.cf-gate')[e.key - 1]?.click(); } else if (worldMode && !ui.game.classList.contains('home-open')) { if (e.code === 'KeyZ') map.classList.toggle('big'); else if (e.code === 'KeyM') fullMap().classList.toggle('open'); else if (e.key === 'Escape') fullMap().classList.remove('open'); } });
   return cafeUi = { map, job, note: '', until: 0 };
 }
-function cafeClose() { cafeMenu?.remove(); cafeMenu = null; }
+function cafeClose() {
+  if (!cafeMenu) return; cafeMenu.remove(); cafeMenu = null;
+  const car = state?.cars?.p1; if (car && worldMode) { Object.assign(car, { x: CAFE_WINDOW.x, z: 80, angle: Math.PI / 2, speed: 0 }); releaseControls(); }
+}
 function cafePay(amount) {
   if (typeof garage !== 'undefined' && garage) { garage.money = Math.min(MONEY_CAP, Math.max(0, garage.money + amount)); garageCommit(); } else setMoney(worldMoney + amount);
 }
@@ -107,27 +150,28 @@ function cafeOrder(level, speed, starter) {
 }
 function openCafe(car) {
   const speed = vehicleById(car.vehicle).topSpeed; car.speed = 0;
-  CAFE_LEVELS.forEach((level, i) => cafeBoard[i] = Array.from({ length: 4 + Math.random() * 3 | 0 }, () => cafeOrder(level, speed)));
+  CAFE_LEVELS.forEach((level, i) => cafeBoard[i] = Array.from({ length: 3 + Math.random() * 3 | 0 }, () => cafeOrder(level, speed)));
   const starters = cafeBoard[0].every(o => o.fine > cafeMoney()) ? Array.from({ length: 4 }, () => cafeOrder(CAFE_LEVELS[0], speed, true)) : [];
-  cafeMenu = document.createElement('div'); cafeMenu.className = 'cf-menu'; document.body.append(cafeMenu);
+  cafeMenu = document.createElement('div'); cafeMenu.className = 'arena-hub is-open cf-menu'; document.body.append(cafeMenu);
   const list = o => o.items.map(([n, q]) => `<p><span>${n}</span><span>x${q}</span></p>`).join('');
   const el = (tag, cls, html, parent, click) => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; if (click) e.onclick = click; parent.append(e); return e; };
-  const show = tab => {
-    const first = !cafeMenu.firstChild; cafeMenu.innerHTML = '';
-    const win = el('div', first ? 'cf-win in' : 'cf-win', '<b>HIDDEN GEMS</b>', cafeMenu); el('button', 'cf-x', 'X', win, cafeClose);
-    const tabs = el('nav', '', '', win); CAFE_LEVELS.forEach((l, i) => el('button', i === tab ? 'on' : '', l.name, tabs, () => show(i)));
-    const grid = el('div', 'cf-grid', '', win);
-    for (const o of [...(tab === 0 ? starters : []), ...cafeBoard[tab]]) {
+  el('div', 'ah-beams', '', cafeMenu); const top = el('header', 'ah-top', '', cafeMenu);
+  el('button', 'ah-back cf-back', 'Back', top, cafeClose); el('h2', 'ah-heading', 'Hidden Gems', top); el('div', 'ah-balance', `<small>Balance</small><strong>${formatMoney(cafeMoney())}</strong>`, top);
+  const row = el('main', 'cf-row3', '', cafeMenu), blurbs = ['Plenty of time, small tips.', 'A fair clock, better pay.', 'Flat out, biggest pay.'];
+  CAFE_LEVELS.forEach((level, i) => {
+    const lane = el('section', 'cf-lane', '', row);
+    el('button', 'cf-gate', `<span class="ah-word">${level.name}</span><span class="ah-gate-text">${blurbs[i]}</span>`, lane, () => [...row.children].forEach(other => other.classList.toggle('on', other === lane)));
+    const grid = el('div', 'cf-grid', '', el('div', 'cf-list', '', lane));
+    for (const o of [...(i === 0 ? starters : []), ...cafeBoard[i]].slice(0, 5)) {
       const locked = o.fine > cafeMoney();
       const card = el('button', 'cf-card', `order no : ${o.no}<div class="cf-items">${list(o)}</div><em>${locked ? 'LOCKED · need ' + formatMoney(o.fine) : '+' + formatMoney(o.pay)}</em>`, grid, () => {
         const veil = el('div', 'cf-veil', '', cafeMenu), pop = el('div', 'cf-pop', `order no : ${o.no}<div class="cf-items">${list(o)}</div><div class="cf-row"><i>${o.place}<br>${o.secs}s</i><span><em>REWARD +${formatMoney(o.pay)}</em><br><i>PENALTY −${formatMoney(o.fine)}</i></span></div>`, veil);
         el('button', 'cf-x', 'X', pop, () => veil.remove());
         el('button', 'cf-go', 'ACCEPT', pop, () => { cafeJob = { ...o, end: Date.now() + o.secs * 1000 }; cafeClose(); });
       });
-      card.disabled = locked; card.style.animationDelay = grid.childElementCount * 60 + 'ms';
+      card.disabled = locked;
     }
-  };
-  show(0);
+  });
 }
 let cafeTop = null;
 function cafeSnapshot() {   // one real top-down render of the world, reused by the map
@@ -163,7 +207,9 @@ function cafeDrawMap(map, car) {
   if (cafeJob) { c.strokeStyle = '#ffb62e'; c.lineWidth = 10 / k; c.lineJoin = c.lineCap = 'round'; c.setLineDash([14 / k, 14 / k]); c.beginPath(); cafeRoute(car, cafeJob).forEach(p => c.lineTo(...p)); c.stroke(); c.setLineDash([]); }
   const m = c.getTransform(), pin = (x, z, colour) => { const p = m.transformPoint({ x, y: z }); c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = colour; c.strokeStyle = '#10151f'; c.lineWidth = 3; c.beginPath(); c.arc(Math.max(14, Math.min(map.width - 14, p.x)), Math.max(14, Math.min(map.height - 14, p.y)), 11, 0, 7); c.fill(); c.stroke(); };
   if (typeof net !== 'undefined') for (const { data } of net.others.values()) pin(data.x, data.z, '#7ee8fa');
-  pin(CAFE_WINDOW.x, CAFE_WINDOW.z, '#e5483f'); if (cafeJob) pin(cafeJob.x, cafeJob.z, '#ffd23f');
+  if (Math.hypot(car.x - CAFE_WINDOW.x, car.z - CAFE_WINDOW.z) < 70) { const p = m.transformPoint({ x: CAFE_WINDOW.x, y: CAFE_WINDOW.z }), px = Math.max(20, Math.min(map.width - 20, p.x)), py = Math.max(20, Math.min(map.height - 20, p.y));
+    c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#fff3df'; c.strokeStyle = '#10151f'; c.lineWidth = 3; c.beginPath(); c.arc(px, py, 18, 0, 7); c.fill(); c.stroke(); c.fillStyle = '#6b4329'; c.fillRect(px - 9, py - 3, 15, 12); c.strokeStyle = '#6b4329'; c.beginPath(); c.arc(px + 7, py + 2, 4, -1.6, 1.6); c.stroke(); for (const d of [-5, 1]) { c.beginPath(); c.moveTo(px + d, py - 6); c.lineTo(px + d + 2, py - 12); c.stroke(); } }
+  if (cafeJob) pin(cafeJob.x, cafeJob.z, '#ffd23f');
   c.setTransform(1, 0, 0, 1, cx, cy); c.fillStyle = '#4fd1ff'; c.strokeStyle = '#10151f'; c.beginPath(); c.moveTo(0, -18); c.lineTo(13, 13); c.lineTo(0, 6); c.lineTo(-13, 13); c.closePath(); c.fill(); c.stroke();
 }
 // M: the whole town, north up, with every driver in your room.
@@ -190,6 +236,7 @@ function cafeFrame(car) {
   if (!cafeJob) hud.job.textContent = now < hud.until ? hud.note : '';
   cafeArrow.visible = !cafeJob; cafeArrow.position.y = 5.5 + Math.sin(now / 200) * .5;
   cafeMark.visible = !!cafeJob; if (cafeJob) cafeMark.position.set(cafeJob.x, 0, cafeJob.z);
+  if (cafeWaiter) { const t = now / 6000; cafeWaiter.position.x = 302 + Math.sin(t) * 30; cafeWaiter.rotation.y = Math.cos(t) > 0 ? Math.PI / 2 : -Math.PI / 2; }
   cafeDrawMap(hud.map, car); cafeDrawFull(car);
   if (!atWindow) cafeLock = false; else if (!cafeLock && !cafeJob && !(typeof licenceOverlayOpen === 'function' && licenceOverlayOpen())) { cafeLock = true; openCafe(car); }
 }
