@@ -414,6 +414,12 @@ function paintDealershipGround(ctx, X, Z, S, world) {
   const p = geo.planter; rect(p.x0 - .3, p.z0 - .3, p.x1 + .3, p.z1 + .3, '#8a8f98'); rect(p.x0, p.z0, p.x1, p.z1, '#6fae52');                  // the hedge strip
   const door = geo.door; rect(door.x - 7, door.z0, door.x, door.z1, '#b9bec5');                                  // a paved apron in front of the doorway
 }
+// A see-through cone of light: bright at the tip, fading to nothing at the wide end.
+function cone(radius, length) {
+  const geo = new THREE.ConeGeometry(radius, length, 20, 6, true).translate(0, -length / 2, 0), p = geo.attributes.position, shade = [];
+  for (let i = 0; i < p.count; i++) { const v = Math.pow(Math.max(0, 1 + p.getY(i) / length), 2); shade.push(v, v, v); }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3)); return geo;
+}
 function buildDealershipBuilding(group, block, geo) {
   const cfg = WORLD.dealership, S = geo.showroom, W = geo.reception, door = geo.door, L = geo.lobby, O = geo.office, P = geo.platform, I = geo.interior, T = DEALER_WALL, f = geo.forecourt, navy = block.color, roofColour = block.roof, trim = '#c8ced8';
   const rb = (r, y0, y1, colour, options) => worldBox(group, [r.x1 - r.x0, y1 - y0, r.z1 - r.z0], colour, [(r.x0 + r.x1) / 2, (y0 + y1) / 2, (r.z0 + r.z1) / 2], options);
@@ -448,7 +454,7 @@ function buildDealershipBuilding(group, block, geo) {
   const tiles = (w, dd) => { const tex = dlTextTexture(128, 128, (ctx) => { ctx.fillStyle = '#eef1f4'; ctx.fillRect(0, 0, 128, 128); ctx.fillStyle = '#dde3ea'; ctx.fillRect(0, 0, 64, 64); ctx.fillRect(64, 64, 64, 64); });
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(w / 6, dd / 6); return new THREE.MeshStandardMaterial({ map: tex, roughness: .22, metalness: .15 }); };
   const floor = r => { const w = r.x1 - r.x0, dd = r.z1 - r.z0, mesh = new THREE.Mesh(new THREE.BoxGeometry(w, .12, dd), tiles(w, dd)); mesh.position.set((r.x0 + r.x1) / 2, .06, (r.z0 + r.z1) / 2); mesh.receiveShadow = true; group.add(mesh); };
-  floor({ x0: S.x0 + .06, x1: S.x1 - .06, z0: S.z0 + .06, z1: S.z1 }); floor({ x0: L.x0 + .06, x1: L.x1 - .06, z0: L.z0, z1: L.z1 - .06 });   // tucked inside the walls, so no faces overlap (flicker)
+  floor({ x0: S.x0 + .06, x1: S.x1 - .06, z0: S.z0 + .06, z1: S.z1 - .06 }); floor({ x0: L.x0 + .06, x1: L.x1 - .06, z0: L.z0 - .06, z1: L.z1 - .06 });   // tucked inside the walls, so no faces overlap (flicker)
   // outer walls
   rb({ x0: S.x1 - T, x1: S.x1, z0: S.z0, z1: S.z1 }, 0, sH, navy); rb({ x0: S.x1 - T, x1: S.x1, z0: L.z0, z1: L.z1 }, 0, wH, navy);                    // east wall
   rb({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z0 + T }, 0, sH, navy);                                                                                  // north wall
@@ -475,7 +481,7 @@ function buildDealershipBuilding(group, block, geo) {
   rb({ x0: door.x - .5, x1: door.x + 8, z0: door.z - 2, z1: door.z + 2 }, .12, .15, '#243a73', { cast: false });                                       // entrance mat
   // ceilings (white, seen from inside), roofs, silver edges, ceiling lights
   const ceiling = (r, top) => { const mesh = new THREE.Mesh(new THREE.BoxGeometry(r.x1 - r.x0, .12, r.z1 - r.z0), new THREE.MeshBasicMaterial({ color: '#e9ecf1' })); mesh.position.set((r.x0 + r.x1) / 2, top - .06, (r.z0 + r.z1) / 2); group.add(mesh); };   // (flat bright: sunlight cannot reach a ceiling)
-  ceiling({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z1 }, sH); ceiling(L, wH);
+  ceiling(grow({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z1 }, -.08), sH); ceiling(grow(L, -.08), wH);
   rb(grow({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z1 }, .6), sH, sH + .8, roofColour); frame(grow({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z1 }, .3), sH - .35, sH, trim, .3, { metalness: .6, roughness: .3, cast: false });
   rb(grow(W, .6), wH, wH + .8, roofColour); frame(grow(L, .25), wH - .7, wH - .35, trim, .3, { metalness: .6, roughness: .3, cast: false });
   for (let z = S.z0 + 5; z < S.z1; z += 7) { const light = new THREE.Mesh(new THREE.BoxGeometry(S.x1 - S.x0 - 6, .1, .5), lamp); light.position.set((S.x0 + S.x1) / 2, sH - .08, z); group.add(light); }
@@ -486,6 +492,9 @@ function buildDealershipBuilding(group, block, geo) {
     const [id, colour] = onShow[i % onShow.length], disc = new THREE.Mesh(new THREE.CylinderGeometry(4.3, 4.5, .3, 40), new THREE.MeshStandardMaterial({ color: '#f2f4f7', metalness: .35, roughness: .35 }));
     disc.position.set(stand.x, .27, stand.z); disc.castShadow = true; group.add(disc);
     const model = makeVehicleModel(vehicleById(id), 'p1', '', colour); model.position.set(stand.x, .42, stand.z); model.rotation.y = -Math.PI / 2 + (i - 1) * .55; group.add(model);
+    // a spotlight on each display car: a soft beam from the ceiling and a warm pool on the stand (no lamp shape)
+    const beam = new THREE.Mesh(cone(3.8, sH - .65), new THREE.MeshBasicMaterial({ vertexColors: true, color: '#ffe2a8', transparent: true, opacity: .3, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); beam.position.set(stand.x, sH - .2, stand.z); group.add(beam);
+    const spotPool = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshBasicMaterial({ map: srPoolTexture(), color: '#ffc466', transparent: true, opacity: .75, depthWrite: false })); spotPool.rotation.x = -Math.PI / 2; spotPool.position.set(stand.x, .44, stand.z); group.add(spotPool);
   });
   // the GOLD PLATFORM: drive onto it to open the shop
   dealerGold = new THREE.MeshStandardMaterial({ color: '#f2c14e', metalness: .3, roughness: .35, emissive: '#c99400', emissiveIntensity: .75 });
