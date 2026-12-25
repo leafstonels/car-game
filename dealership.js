@@ -209,9 +209,10 @@ function showroomMakeCar(id, colour) {
   const bodyHex = new THREE.Color(colour).getHex(), bodyMaterials = new Set();
   car.traverse(part => { if (part.isMesh && part.material.color && part.material.color.getHex() === bodyHex) bodyMaterials.add(part.material); }); // the parts that take the paint
   const slot = new THREE.Group(); slot.add(car); sr.stage.add(slot);
+  const glb = !!spec.glb;
   const box = new THREE.Box3().setFromObject(car), size = box.getSize(new THREE.Vector3());
   const scale = Math.min(1.1, 6.0 / Math.max(size.x, size.z)); slot.scale.setScalar(scale);   // long cars (the tank, with its cannon) are shrunk so every car shows at a similar size
-  return { slot, car, bodyMaterials: [...bodyMaterials], colour: new THREE.Color(colour), length: Math.max(size.x, size.z) * scale };
+  return { glb, slot, car, bodyMaterials: [...bodyMaterials], colour: new THREE.Color(colour), length: Math.max(size.x, size.z) * scale };
 }
 // Shows a car on the turntable. dir = +1 / -1 slides the new car in from the right / left (and the old one out); 0 = no slide.
 function showroomShow(id, colour, dir = 0) {
@@ -224,7 +225,22 @@ function showroomLook(colour) { sr.look = { from: sr.lookColour.clone(), to: new
 function showroomTint(colour) { // repaint the car on the turntable, smoothly
   sr.tint = { entry: sr.car, from: sr.car.colour.clone(), to: new THREE.Color(colour), t0: performance.now(), dur: 380 }; showroomLook(colour);
 }
-function showroomDispose(entry) { entry.slot.parent?.remove(entry.slot); entry.slot.traverse(part => { part.geometry?.dispose?.(); part.material?.dispose?.(); }); }
+const srWarmed = new Set();
+function showroomWarm() {   // send each model file to the graphics chip before it is first shown, one at a time
+  if (!shopOpen) return;
+  for (const item of SHOP_CARS) {
+    const spec = VEHICLE_MODELS[vehicleById(item.id).model];
+    if (!spec?.glb || srWarmed.has(item.id) || !spec.ready()) continue;
+    const car = new THREE.Group(), maps = []; spec.build(car, { body: stockPaint(item.id) });
+    car.traverse(part => { if (part.isMesh) { part.frustumCulled = false; if (part.material.map) maps.push(part.material.map); } });
+    if (maps.some(map => !map.image?.complete)) continue;   // pictures still decoding: next time
+    for (const map of maps) sr.renderer.initTexture(map);
+    car.position.y = -60; sr.scene.add(car); sr.renderer.render(sr.scene, sr.camera); sr.scene.remove(car); srWarmed.add(item.id); break;
+  }
+  if (SHOP_CARS.some(item => VEHICLE_MODELS[vehicleById(item.id).model]?.glb && !srWarmed.has(item.id))) setTimeout(showroomWarm, 200);
+}
+function showroomDispose(entry) { entry.slot.parent?.remove(entry.slot); if (entry.glb) return;   // model files are kept ready
+  entry.slot.traverse(part => { part.geometry?.dispose?.(); part.material?.dispose?.(); }); }
 function showroomFrame(now) {
   shopRaf = requestAnimationFrame(showroomFrame);
   const dt = Math.min(.05, (now - shopLast) / 1000); shopLast = now;
@@ -295,6 +311,9 @@ function shopRender(animateMoney = true) { // everything on the screen that depe
   if (!owned) { const short = garage.money < item.price; buy.dataset.action = 'buy'; buy.disabled = short; buy.textContent = short ? 'Not enough money' : `Buy for ${formatMoney(item.price)}`; }
   else if (garage.equipped === item.id) { buy.dataset.action = ''; buy.disabled = true; buy.textContent = 'Equipped'; buy.classList.add('is-equipped'); }
   else { buy.dataset.action = 'equip'; buy.disabled = false; buy.textContent = 'Equip'; buy.classList.add('is-owned'); }
+  const paintable = VEHICLE_MODELS[vehicle.model]?.paintable !== false, toggle = dlEl('dl-paint-toggle');
+  toggle.classList.toggle('gone', !paintable); toggle.tabIndex = paintable ? 0 : -1;
+  if (!paintable && shopMode === 'colours') shopSetMode('details');
   shopMarkSwatch(colour); shopShowMoney(animateMoney); shopNoteRefresh();
 }
 function shopStep(direction) { // arrows: show the next / previous car
@@ -332,7 +351,7 @@ function shopWire() {
 }
 function openDealership() {
   if (shopOpen || !garage) return;
-  dlEl('dl-back').textContent = shopOwnedOnly ? '‹ Back to home' : '‹ Back to the street';
+  dlEl('dl-back').textContent = 'Back';
   shopWire(); if (!sr) { try { showroomCreate(); } catch (error) { console.error('The dealership could not start its 3D view:', error); sr = null; return; } }
   const car = state?.cars?.p1; if (car) car.speed = 0; releaseControls();
   shopOpen = true; shopMessage = ''; shopIndex = Math.max(0, SHOP_CARS.findIndex(item => item.id === garage.equipped));
@@ -344,6 +363,7 @@ function openDealership() {
   shopRenderSwatches(); shopRender(false);
   void root.offsetWidth; root.classList.add('is-open');                 // the entrance animation
   shopLast = performance.now(); cancelAnimationFrame(shopRaf); shopRaf = requestAnimationFrame(showroomFrame);
+  setTimeout(showroomWarm, 100);
 }
 function closeDealership() {
   if (!shopOpen) return; shopOpen = false; cancelAnimationFrame(shopRaf); cancelAnimationFrame(shopMoneyRaf);
@@ -358,10 +378,18 @@ function closeDealership() {
 // Like the reference photo: a glass SHOWROOM on the left with cars on show behind the glass, and a RECEPTION wing on the right.
 // You drive in through the reception doorway, across the lobby and into the showroom, up to the gold platform in the middle: that opens the shop. Around it: a low border, a sidewalk, a hedge, trees and cars for sale.
 // The layout is data in world.js (WORLD.dealership); this code only draws it. The collision boxes come from the same data.
+// Things that light up after dark: daynight.js blends each one from `day` to `night`.
+const NIGHT_LIGHTS = [];
+const nightLight = (m, key, day, night) => { NIGHT_LIGHTS.push({ m, key, day, night }); m[key] = day; return m; };
+const nightGlowMaterial = extra => nightLight(new THREE.MeshBasicMaterial({ map: srPoolTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, ...extra }), 'opacity', 0, .5);
+function nightPlane(group, w, h, x, y, z, rotY, colour = '#ffd98a') { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), nightGlowMaterial({ color: colour })); p.position.set(x, y, z); if (rotY === null) p.rotation.x = -Math.PI / 2; else p.rotation.y = rotY; group.add(p); }
+function nightSign(material, night) { material.emissive.set('#ffffff'); material.emissiveMap = material.map; return nightLight(material, 'emissiveIntensity', material.emissiveIntensity > .5 ? 0 : .1, night); }
+let dealerArrow = null;
 let dealershipRoofCar = null, dealerGold = null, dealerClock = 0;
 function animateDealership(dt) { // the roof car turns, and the gold platform glows softly
   if (dealershipRoofCar) dealershipRoofCar.rotation.y += dt * .5;
   if (dealerGold) { dealerClock += dt; dealerGold.emissiveIntensity = .75 + .3 * Math.sin(dealerClock * 2.4); }
+  if (dealerArrow) dealerArrow.position.y = 4.2 + Math.sin(dealerClock * 2.2) * .25;
 }
 
 function dlTextTexture(width, height, draw) { // paints a small canvas and turns it into a texture
@@ -420,7 +448,7 @@ function buildDealershipBuilding(group, block, geo) {
   const tiles = (w, dd) => { const tex = dlTextTexture(128, 128, (ctx) => { ctx.fillStyle = '#eef1f4'; ctx.fillRect(0, 0, 128, 128); ctx.fillStyle = '#dde3ea'; ctx.fillRect(0, 0, 64, 64); ctx.fillRect(64, 64, 64, 64); });
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(w / 6, dd / 6); return new THREE.MeshStandardMaterial({ map: tex, roughness: .22, metalness: .15 }); };
   const floor = r => { const w = r.x1 - r.x0, dd = r.z1 - r.z0, mesh = new THREE.Mesh(new THREE.BoxGeometry(w, .12, dd), tiles(w, dd)); mesh.position.set((r.x0 + r.x1) / 2, .06, (r.z0 + r.z1) / 2); mesh.receiveShadow = true; group.add(mesh); };
-  floor({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z1 }); floor(L);
+  floor({ x0: S.x0 + .06, x1: S.x1 - .06, z0: S.z0 + .06, z1: S.z1 }); floor({ x0: L.x0 + .06, x1: L.x1 - .06, z0: L.z0, z1: L.z1 - .06 });   // tucked inside the walls, so no faces overlap (flicker)
   // outer walls
   rb({ x0: S.x1 - T, x1: S.x1, z0: S.z0, z1: S.z1 }, 0, sH, navy); rb({ x0: S.x1 - T, x1: S.x1, z0: L.z0, z1: L.z1 }, 0, wH, navy);                    // east wall
   rb({ x0: S.x0, x1: S.x1, z0: S.z0, z1: S.z0 + T }, 0, sH, navy);                                                                                  // north wall
@@ -453,7 +481,7 @@ function buildDealershipBuilding(group, block, geo) {
   for (let z = S.z0 + 5; z < S.z1; z += 7) { const light = new THREE.Mesh(new THREE.BoxGeometry(S.x1 - S.x0 - 6, .1, .5), lamp); light.position.set((S.x0 + S.x1) / 2, sH - .08, z); group.add(light); }
   for (let z = L.z0 + 4; z < L.z1; z += 6) { const light = new THREE.Mesh(new THREE.BoxGeometry(S.x1 - W.x0 - 6, .1, .5), lamp); light.position.set((W.x0 + S.x1) / 2, wH - .08, z); group.add(light); }
   // the display cars on their stands, turned a little to show off their shape
-  const onShow = [['roadster', '#d62f2f'], ['car', '#2c6fe0'], ['roadster', '#ecebe6']];
+  const onShow = [['pantera', '#f2b630'], ['car130', '#2c6fe0'], ['whiplash', '#c9302c']];
   I.stands.forEach((stand, i) => {
     const [id, colour] = onShow[i % onShow.length], disc = new THREE.Mesh(new THREE.CylinderGeometry(4.3, 4.5, .3, 40), new THREE.MeshStandardMaterial({ color: '#f2f4f7', metalness: .35, roughness: .35 }));
     disc.position.set(stand.x, .27, stand.z); disc.castShadow = true; group.add(disc);
@@ -466,6 +494,7 @@ function buildDealershipBuilding(group, block, geo) {
   const goldRing = new THREE.Mesh(new THREE.TorusGeometry(P.radius + .1, .09, 8, 72), new THREE.MeshBasicMaterial({ color: '#ffe08a' })); goldRing.rotation.x = Math.PI / 2; goldRing.position.set(P.x, .28, P.z); group.add(goldRing);
   const glowFloor = new THREE.Mesh(new THREE.PlaneGeometry(P.radius * 3.4, P.radius * 3.4), new THREE.MeshBasicMaterial({ map: srPoolTexture(), color: '#ffcf5a', transparent: true, opacity: .4, blending: THREE.AdditiveBlending, depthWrite: false }));
   glowFloor.rotation.x = -Math.PI / 2; glowFloor.position.set(P.x, .16, P.z); group.add(glowFloor);
+  dealerArrow = new THREE.Mesh(new THREE.ConeGeometry(.9, 1.5, 4), new THREE.MeshStandardMaterial({ color: '#ffb347', emissive: '#ffb347', emissiveIntensity: 1.2 })); dealerArrow.rotation.x = Math.PI; dealerArrow.position.set(P.x, 4.2, P.z); group.add(dealerArrow);
   // reception desk, lounge, plants
   const d = I.desk, deskMid = (d.z0 + d.z1) / 2;
   rb(d, 0, 1.1, '#243a73'); rb(grow(d, .25), 1.1, 1.22, '#f4f6f9', { metalness: .3, roughness: .25 });
@@ -475,12 +504,14 @@ function buildDealershipBuilding(group, block, geo) {
   rb(I.table, 0, .45, '#2a3550'); rb(grow(I.table, .1), .45, .55, '#f4f6f9', { metalness: .3, roughness: .25 });
   for (const p of I.plants) pot(p.x, p.z, 1.2);
   bandSign('DEALERSHIP', sLen - 3, 1.5, S.x0 - .03, 6.2, sMid);                                                                                      // name board over the glass
+  nightPlane(group, sLen + 3, 4.5, S.x0 - .12, 6.2, sMid, -Math.PI / 2);
   const tower = new THREE.MeshStandardMaterial({ map: dlTextTexture(128, 640, (ctx, w, hh) => {                                                    // the tower sign on the roof corner
     ctx.fillStyle = '#10151f'; ctx.fillRect(0, 0, w, hh); ctx.strokeStyle = '#ffd64c'; ctx.lineWidth = 8; ctx.strokeRect(5, 5, w - 10, hh - 10);
     ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 56px Arial'; [...'DEALERSHIP'].forEach((ch, i) => ctx.fillText(ch, w / 2, 40 + i * 56)); }), emissive: '#ffffff', emissiveIntensity: .12 });
   const plain = new THREE.MeshStandardMaterial({ color: '#10151f', roughness: .6 });
+  nightSign(tower, 1.2); nightPlane(group, 8, 18, S.x0 + 1.7, sH + 8.3, S.z0 + 5, -Math.PI / 2);
   const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.6, 15, 4.2), [tower, tower, plain, plain, plain, plain]); pylon.position.set(S.x0 + 2.6, sH + .8 + 7.5, S.z0 + 5); pylon.castShadow = true; group.add(pylon);
   const platform = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.8, .7, 40), new THREE.MeshStandardMaterial({ color: '#e8ecf2', metalness: .4, roughness: .35 })); platform.position.set(W.x0 + 9, wH + 1.15, (L.z0 + L.z1) / 2); platform.castShadow = true; group.add(platform);
-  dealershipRoofCar = new THREE.Group(); const display = makeVehicleModel(vehicleById('roadster'), 'p1', '', '#d62f2f'); display.scale.setScalar(1.35); dealershipRoofCar.add(display);
+  dealershipRoofCar = new THREE.Group(); const display = makeVehicleModel(vehicleById('pantera'), 'p1', '', '#d62f2f'); display.scale.setScalar(1.35); dealershipRoofCar.add(display);
   dealershipRoofCar.position.copy(platform.position).y += .35; group.add(dealershipRoofCar);                   // a car turning on the roof (it and the gold platform are the only things here that move)
 }
