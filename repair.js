@@ -487,10 +487,11 @@ function buildRepairBuilding(group, block, geo) {
   for (const [a, b] of spanCuts(f.z0, f.z1, cfg.frontGaps)) rb({ x0: f.x1 - 1.2, x1: f.x1, z0: a, z1: b }, 0, cfg.border.height, '#e4e0d4');   // curb at the back of the front sidewalk
   for (const r of geo.borders) rb(r, 0, cfg.border.height, '#e4e0d4');
   const tree = (x, z) => { part(new THREE.CylinderGeometry(.26, .32, 2.6, 8), std('#6b4a2b', { roughness: 1 }), x, 1.3, z); const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(2, 1), std('#4f9d4a', { roughness: .95, flatShading: true })); crown.position.set(x, 4.3, z); crown.castShadow = true; group.add(crown); };
-  for (const [x, z] of cfg.plaza.lamps) { part(new THREE.CylinderGeometry(.14, .2, 7, 8), std('#3a424d', { metalness: .5 }), x, 3.5, z); part(new THREE.BoxGeometry(1.6, .22, .5), glowMat('#fff3c4', 1.1), x - .5, 7.1, z, false); }
+  for (const [x, z] of cfg.plaza.lamps) { part(new THREE.CylinderGeometry(.14, .2, 7, 8), std('#3a424d', { metalness: .5 }), x, 3.5, z); part(new THREE.BoxGeometry(1.6, .22, .5), glowMat('#fff3c4', 1.1), x - .5, 7.1, z, false);
+    nightPlane(group, 16, 16, x - 1, .17, z, null); const halo = new THREE.Sprite(nightLight(new THREE.SpriteMaterial({ map: srPoolTexture(), color: '#ffe9b0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 'opacity', 0, .9)); halo.position.set(x - .5, 7, z); halo.scale.set(3.2, 3.2, 1); group.add(halo); }
   { const p = cfg.plaza.pylon, h = 9;                                                                                                       // the sign pylon by the lane
     part(new THREE.BoxGeometry(2.2, h, 1.2), std('#15181d'), p.x, h / 2, p.z);
-    for (const sx of [-1, 1]) { const face = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 8.3), new THREE.MeshBasicMaterial({ map: dlTextTexture(128, 560, (ctx, w, hgt) => { ctx.fillStyle = '#b3261e'; ctx.fillRect(0, 0, w, hgt); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 52px Arial'; ctx.fillStyle = '#fff'; [...'REPAIR'].forEach((ch, i) => ctx.fillText(ch, w / 2, 34 + i * 52)); ctx.fillStyle = '#ffd64c'; [...'FLOW'].forEach((ch, i) => ctx.fillText(ch, w / 2, 34 + (6 * 52) + 14 + i * 52)); }) })); at(face, p.x + sx * 1.12, h / 2 + .2, p.z, sx * EAST); } }
+    for (const sx of [-1, 1]) { const face = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 8.3), new THREE.MeshBasicMaterial({ map: dlTextTexture(128, 560, (ctx, w, hgt) => { ctx.fillStyle = '#b3261e'; ctx.fillRect(0, 0, w, hgt); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '800 52px Arial'; ctx.fillStyle = '#fff'; [...'REPAIR'].forEach((ch, i) => ctx.fillText(ch, w / 2, 34 + i * 52)); ctx.fillStyle = '#ffd64c'; [...'FLOW'].forEach((ch, i) => ctx.fillText(ch, w / 2, 34 + (6 * 52) + 14 + i * 52)); }) })); at(face, p.x + sx * 1.12, h / 2 + .2, p.z, sx * EAST); nightPlane(group, 4.5, 12, p.x + sx * 1.2, h / 2 + .2, p.z, sx * EAST, '#ff8a70'); } }
   for (const z of [H.z0 + 5, geo.bays[0][1] + 1, geo.bays[1][0] - 1, H.z1 - 5]) { part(new THREE.CylinderGeometry(.22, .22, 1.2, 10), std('#ffc21a'), H.x1 + 1.2, .6, z, false); part(new THREE.CylinderGeometry(.23, .23, .22, 10), std('#15181d'), H.x1 + 1.2, .95, z, false); }   // yellow bollards at the piers
 
   { const sg = cfg.plaza.sign;                                                                                                       // a sign at the end of the lot's aisle
@@ -548,12 +549,13 @@ function buildRepairBuilding(group, block, geo) {
 
   // ---- the garage: floor, walls, bays, roof ----
   const floorMat = std('#ffffff', { roughness: .55, metalness: .08, map: concreteTexture(H.x1 - H.x0, H.z1 - H.z0), emissive: '#ffffff', emissiveIntensity: .32 }); floorMat.emissiveMap = floorMat.map;
-  { const mesh = new THREE.Mesh(new THREE.BoxGeometry(H.x1 - H.x0, .12, H.z1 - H.z0), floorMat); mesh.position.set((H.x0 + H.x1) / 2, .06, (H.z0 + H.z1) / 2); mesh.receiveShadow = true; group.add(mesh); }
+  { const mesh = new THREE.Mesh(new THREE.BoxGeometry(H.x1 - H.x0 - .12, .12, H.z1 - H.z0 - .12), floorMat); mesh.position.set((H.x0 + H.x1) / 2, .06, (H.z0 + H.z1) / 2); mesh.receiveShadow = true; group.add(mesh); }
   for (const wall of geo.walls) rb(wall, 0, hh, red);                                                                                         // outer walls (the east ones are the piers and the pillar)
   rb({ x0: H.x1 - T, x1: H.x1 + .4, z0: geo.bays[0][0], z1: geo.bays[geo.bays.length - 1][1] }, 5.6, hh + .6, '#101216');                    // the black beam over the bays
   { // red cladding on the front piers and the pillar
     for (const [a, b] of spanCuts(H.z0, H.z1, geo.bays)) { const cw = b - a, plane = new THREE.Mesh(new THREE.PlaneGeometry(cw, 5.6), new THREE.MeshStandardMaterial({ map: corrugatedTexture(cw, 5.6, red), roughness: .6 })); at(plane, H.x1 + .02, 2.8, (a + b) / 2, EAST); } }
   board('REPAIR FLOW', 33.4, 1.6, '#101216', '#ffffff', EAST, H.x1 + .42, 6.6, (geo.bays[0][0] + geo.bays[geo.bays.length - 1][1]) / 2, .18);
+  nightPlane(group, 38, 4, H.x1 + .6, 6.6, (geo.bays[0][0] + geo.bays[geo.bays.length - 1][1]) / 2, EAST);
   // lining of the garage: brick walls, a dark slatted ceiling, wooden beams, tube lights
   const lining = (w, h, x, y, z, rotY) => { const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: brickTexture(w, h), roughness: .9, emissive: '#ffffff', emissiveIntensity: .42 })); plane.material.emissiveMap = plane.material.map; return at(plane, x, y, z, rotY); };
   const iz0 = H.z0 + T, iz1 = H.z1 - T, ix0 = H.x0 + T, ix1 = H.x1 - T;
@@ -565,7 +567,9 @@ function buildRepairBuilding(group, block, geo) {
   const wood = std('#6b3626', { roughness: .8 });
   for (let z = iz0 + 8; z < iz1; z += 11) part(new THREE.BoxGeometry(ix1 - ix0, .55, .5), wood, (ix0 + ix1) / 2, hh - .3, z, false);                // beams one way ...
   for (let x = ix0 + 6; x < ix1; x += 12) part(new THREE.BoxGeometry(.5, .45, iz1 - iz0), wood, x, hh - .55, (iz0 + iz1) / 2, false);              // ... and the other
-  const tube = glowMat('#ffffff', 1.5);
+  const tube = nightLight(glowMat('#ffffff', 1.5), 'emissiveIntensity', .7, 2.2);
+  for (const x of [58, 78, 98]) for (const z of [160, 174, 188]) nightPlane(group, 17, 17, x, .18, z, null, '#fff0cf');
+  nightLight(floorMat, 'emissiveIntensity', .32, .55);
   for (const x of [58, 78, 98]) for (const z of [160, 174, 188]) { part(new THREE.BoxGeometry(.28, .14, 4.6), tube, x, hh - 1.4, z, false); for (const dz of [-1.9, 1.9]) part(new THREE.CylinderGeometry(.02, .02, 1.0, 4), std('#222'), x, hh - .9, z + dz, false); }
   // roof of the garage (it is also the balcony floor), and the second storey set back from the front
   rb(grow({ x0: H.x0, x1: H.x1, z0: H.z0, z1: H.z1 }, .35), hh, roofTop, dark);
@@ -583,15 +587,16 @@ function buildRepairBuilding(group, block, geo) {
   for (const z of [H.z0 + .5, H.z1 - .5]) { for (const y of [.65, 1.2]) part(new THREE.BoxGeometry(rx - U.x1, .1, .12), rail, (rx + U.x1) / 2, ry + y, z, false); for (let x = U.x1 + 2; x < rx; x += 4) part(new THREE.BoxGeometry(.14, 1.2, .14), rail, x, ry + .6, z, false); }
   { const sign = new THREE.Mesh(new THREE.PlaneGeometry(30, 3), new THREE.MeshStandardMaterial({ map: dlTextTexture(2048, 205, (ctx, w, hgt) => { ctx.clearRect(0, 0, w, hgt); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `800 ${Math.round(hgt * .82)}px Arial`; if ('letterSpacing' in ctx) ctx.letterSpacing = '14px';
       ctx.fillStyle = '#3d4148'; ctx.fillText('REPAIR FLOW', w / 2 + 6, hgt / 2 + 8); ctx.fillStyle = '#d3d7dc'; ctx.fillText('REPAIR FLOW', w / 2, hgt / 2); }), transparent: true, alphaTest: .15, side: THREE.DoubleSide, metalness: .6, roughness: .35 }));
-    at(sign, U.x1 - .6, upperTop + 1 + 1.6, (U.z0 + U.z1) / 2, EAST);                                                                  // the big silver letters on the roof
+    at(sign, U.x1 - .6, upperTop + 1 + 1.6, (U.z0 + U.z1) / 2, EAST);
+    nightSign(sign.material, 1.1); nightPlane(group, 36, 7, U.x1 - .45, upperTop + 2.6, (U.z0 + U.z1) / 2, EAST);                                                                  // the big silver letters on the roof
     // ... standing on a steel rail, bolted to the roof with legs, side posts and braces behind, so the letters are held up
     const steel = std('#2f3339', { metalness: .6, roughness: .45 }), mid = (U.z0 + U.z1) / 2, sx = U.x1 - .6, roofTopY = upperTop + 1;
     part(new THREE.BoxGeometry(.7, .42, 30.8), steel, sx - .02, roofTopY + .21, mid, false);                                              // the rail the letters sit on
     part(new THREE.BoxGeometry(.18, .18, 30.4), steel, sx - .35, roofTopY + 3.0, mid, false);                                             // a top rail behind the letters
     for (let dz = -15; dz <= 15.01; dz += 5) {
       part(new THREE.BoxGeometry(.2, 3.1, .2), steel, sx - .35, roofTopY + 1.55, mid + dz, false);                                         // posts from the roof up behind the letters
-      const brace = part(new THREE.BoxGeometry(.16, .16, 2.9), steel, sx - 1.5, roofTopY + 1.5, mid + dz, false); brace.rotation.z = Math.atan2(3, 1.4) - Math.PI / 2 + Math.PI / 2; brace.scale.set(1, 1, 1);
-      brace.geometry = new THREE.BoxGeometry(2.9, .16, .16); brace.rotation.z = -Math.atan2(3.0, 2.3); brace.position.set(sx - 1.25, roofTopY + 1.5, mid + dz);   // a diagonal brace from the roof up to the post
+      const brace = part(new THREE.BoxGeometry(3.78, .16, .16), steel, sx - 1.5, roofTopY + 1.5, mid + dz, false); brace.rotation.z = Math.atan2(3, 2.3);   // from the roof behind, up to the top of the post
+      part(new THREE.BoxGeometry(.5, .08, .5), steel, sx - 2.65, roofTopY + .04, mid + dz, false);
       part(new THREE.BoxGeometry(.5, .08, .5), steel, sx - .35, roofTopY + .04, mid + dz, false);                                           // a foot plate bolted to the roof
     }
   }
