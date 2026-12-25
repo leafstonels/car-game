@@ -27,14 +27,18 @@ function buildTraffic() {
   for (const h of roads.filter(r => r.w > r.d)) for (const v of roads.filter(r => r.d >= r.w)) {
     if (v.z <= h.z + h.d && v.z + v.d >= h.z) traffic.junctions.push({ h, v, x0: v.x, x1: v.x + v.w, z0: h.z, z1: h.z + h.d });
   }
+  // Junctions close together on a main road (arena road and west avenue) are one big intersection for east-west traffic.
+  for (const j of traffic.junctions) { j.left = j.x0; j.right = j.x1; }
+  for (let pass = 0; pass < 2; pass++) for (const a of traffic.junctions) for (const b of traffic.junctions)
+    if (a !== b && a.h === b.h && b.left - a.right < 20 && a.left - b.right < 20) { a.left = b.left = Math.min(a.left, b.left); a.right = b.right = Math.max(a.right, b.right); }
   const pole = (x, z, dx, dz, axis) => {   // (dx, dz): the way the traffic it controls is heading
     const stick = new THREE.Mesh(new THREE.BoxGeometry(.25, 5, .25), post); stick.position.set(x, 2.5, z);
     const head = new THREE.Mesh(new THREE.BoxGeometry(.7, 1.9, .7), post); head.position.set(x, 5.6, z); g.add(stick, head);
     signalMats[axis === 'h' ? 0 : 1].forEach((mat, i) => { const lamp = new THREE.Mesh(new THREE.SphereGeometry(.21, 8, 6), mat); lamp.position.set(x - dx * .36, 6.2 - i * .55, z - dz * .36); g.add(lamp); });
   };
   for (const j of traffic.junctions) {
-    if (j.h.x < j.x0 - 9) pole(j.x0 - 8, j.z1 + .6, 1, 0, 'h');
-    if (j.h.x + j.h.w > j.x1 + 9) pole(j.x1 + 8, j.z0 - .6, -1, 0, 'h');
+    if (j.x0 === j.left && j.h.x < j.x0 - 9) pole(j.x0 - 8, j.z1 + .6, 1, 0, 'h');
+    if (j.x1 === j.right && j.h.x + j.h.w > j.x1 + 9) pole(j.x1 + 8, j.z0 - .6, -1, 0, 'h');
     if (j.v.z < j.z0 - 1) pole(j.x0 - .6, j.z0 - 8, 0, 1, 'v');
     if (j.v.z + j.v.d > j.z1 + 1) pole(j.x1 + .6, j.z1 + 8, 0, -1, 'v');
   }
@@ -48,7 +52,7 @@ function buildTraffic() {
       const q = path[(i + 1) % path.length];
       for (const j of traffic.junctions) {
         const inH = p.z > j.z0 && p.z < j.z1, inV = p.x > j.x0 && p.x < j.x1;
-        if (inH && ((p.x < j.x0 - 8 && q.x >= j.x0 - 8) || (p.x > j.x1 + 8 && q.x <= j.x1 + 8))) stops.push({ s: p.s, axis: 'h' });
+        if (inH && ((p.x < j.left - 8 && q.x >= j.left - 8) || (p.x > j.right + 8 && q.x <= j.right + 8))) stops.push({ s: p.s, axis: 'h' });
         if (inV && ((p.z < j.z0 - 8 && q.z >= j.z0 - 8) || (p.z > j.z1 + 8 && q.z <= j.z1 + 8))) stops.push({ s: p.s, axis: 'v' });
       }
     });
