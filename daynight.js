@@ -31,6 +31,7 @@ function setSky(n) {
   scene.fog.color.copy(scene.background);
   hemi.intensity = 2.8 - 1.9 * n; sun.intensity = 2.6 - 2.3 * n;
   lampGlow.color.set('#6b6f76').lerp(new THREE.Color('#fff0b8'), n); poolGlow.opacity = .35 * n; halo.opacity = .9 * n; headHalo.opacity = .85 * n; beamGlow.opacity = .16 * n; shaftGlow.opacity = .09 * n;
+  for (const l of NIGHT_LIGHTS) l.m[l.key] = l.day + (l.night - l.day) * n;
 }
 // The openings into every business and the car park, so no street light stands in one.
 function atEntrance(x, z) {
@@ -59,7 +60,7 @@ function buildStreetLights() {
   add(new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2), poolGlow, s => [s.x + s.dx * 4, .09, s.z + s.dz * 4]);
   add(cone(3.6, 6.8).translate(0, 6.8, 0), shaftGlow, s => [s.x + s.dx * .6, 0, s.z + s.dz * .6]);
   for (const s of spots) { const glow = new THREE.Sprite(halo); glow.position.set(s.x + s.dx * .6, 6.85, s.z + s.dz * .6); glow.scale.set(2.8, 2.8, 1); street.add(glow); }
-  lampSpots = spots; scene.add(street);
+  lampSpots = [...spots, ...WORLD.repair.plaza.lamps.map(([x, z]) => ({ x: x - 1.4, z, dx: 1, dz: 0 }))]; scene.add(street);   // the real lights reach the repair yard too
 }
 // Where the nose, tail and sides of this car are, measured from its own shape.
 function carShape(model) {
@@ -103,6 +104,7 @@ worldFrame = dt => {
   if (!street) buildStreetLights();
   const n = nightNow(); street.visible = true; setSky(n);
   if (carModels.p1) ownLights(n);
+  if (dealershipRoofCar?.children[0]) carLamps(dealershipRoofCar.children[0], n, false);   // the turning car on the dealership roof
   for (const { model, data } of net.others.values()) {
     const u = model.userData; if (data.s < (u.lastSpeed ?? data.s) - .2) u.brakeUntil = Date.now() + 400; u.lastSpeed = data.s;
     carLamps(model, n, Date.now() < (u.brakeUntil || 0));
