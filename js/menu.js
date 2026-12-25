@@ -20,7 +20,8 @@ const button = (act, text, cls = '') => `<button type="button" data-esc="${act}"
 function escPage(page) {
   clearInterval(escTimer); waitingFor = ''; esc.dataset.page = page;
   const back = button('main', 'Back');
-  if (page === 'main') escBox.innerHTML = '<h2>MENU</h2>' + button('close', 'Return to game') + (net.room ? button('players', 'Players') : '') + button('sounds', 'Sounds') + button('controls', 'Controls') + button('home', 'Back to home', 'warn');
+  if (page === 'main' && home.open) escBox.innerHTML = '<h2>SETTINGS</h2>' + button('theme', themeLabel()) + button('sounds', 'Sounds') + button('controls', 'Controls') + button('close', 'Back');
+  else if (page === 'main') escBox.innerHTML = '<h2>MENU</h2>' + button('close', 'Return to game') + (net.room ? button('players', 'Players') : '') + button('sounds', 'Sounds') + button('controls', 'Controls') + button('home', 'Back to home', 'warn');
   if (page === 'players') { escPlayers(); escTimer = setInterval(escPlayers, 1000); }
   if (page === 'sounds') escBox.innerHTML = '<h2>SOUNDS</h2>' + [['master', 'Everything'], ['car', 'Car and horn'], ['fx', 'Effects'], ['music', 'Cafe music']].map(([id, label]) =>
     `<label class="line"><span>${label}</span><input type="range" min="0" max="100" value="${Math.round(snd.volume[id] * 100)}" data-volume="${id}"></label>`).join('') + back;
@@ -37,6 +38,7 @@ esc.addEventListener('click', event => {
   if (event.target === esc) return escClose();
   const act = event.target.dataset.esc; if (!act) return; event.target.blur();
   if (act === 'close') escClose();
+  else if (act === 'theme') toggleTheme(event.target);
   else if (act === 'home') { escClose(); openHome(); }
   else if (act === 'reset') { binds = defaultBinds(); saveBinds(); escPage('controls'); }
   else if (act.startsWith('bind:')) { escPage('controls'); waitingFor = act.slice(5); escBox.querySelector(`[data-esc="${act}"]`).textContent = 'Press a key…'; }
@@ -70,3 +72,6 @@ function keyLayer(event) {
   else if (ACTIONS.some(a => a[3] === code)) stop(event);   // a default key that now does nothing
 }
 addEventListener('keydown', keyLayer, true); addEventListener('keyup', keyLayer, true);
+// The homepage's Options button is now Settings, and opens this menu.
+const settingsButton = document.querySelector('[data-home="options"]'); settingsButton.textContent = 'Settings';
+settingsButton.addEventListener('click', event => { event.stopPropagation(); settingsButton.blur(); escOpen(); });
