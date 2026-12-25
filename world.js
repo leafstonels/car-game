@@ -98,7 +98,7 @@ const WORLD = Object.freeze({
     border: { thickness: 1.2, height: .5, gaps: { W: [[180, 210]], S: [[352, 380]] } },
     planter: { x0: 399, x1: 403, z0: 136, z1: 176 },
     cars: {
-      vehicles: ['car', 'roadster'], colours: ['#d62f2f', '#2c6fe0', '#f2b630', '#ecebe6', '#2f8f55', '#1b1e24', '#f07a28', '#7a4fd1'],
+      vehicles: ['car', 'pantera', 'roadster', 'car130', 'e46', 'whiplash'], colours: ['#d62f2f', '#2c6fe0', '#f2b630', '#ecebe6', '#2f8f55', '#1b1e24', '#f07a28', '#7a4fd1'],
       front: { x: 392, z0: 142, count: 4, dz: 6.5, angle: -Math.PI / 2 },
       field: { x0: 350, z0: 138, cols: 4, rows: 2, dx: 8, dz: 11, angle: 0 },
     },
