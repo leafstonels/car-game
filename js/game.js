@@ -640,10 +640,10 @@ function addWheel(group, radius, width, mat, x, z) {
   (group.userData.wheels ||= { all: [], radius }).all.push({ node, spin, front: z > 0 });
 }
 const VEHICLE_MODELS = {
-  car130: glbCarSpec({ url: '130.glb', labelHeight: 3.4, rearZ: -3.1, bytes: 2879728, length: 6.2, paintName: 'body', wheelMaterials: ['tire', 'w_chrome', 'w_gold'] }),
-  pantera: glbCarSpec({ url: 'pantera.glb', labelHeight: 3.4, rearZ: -3.1, bytes: 853964, length: 6.2, paintName: '2_-_Default', wheelMaterials: ['Material_39'], skip: ['Material_44'] }),
-  e46: glbCarSpec({ url: 'e46.glb', labelHeight: 3.4, rearZ: -3.1, bytes: 10482404, length: 6.3, loose: true, solid: true }),
-  whiplash: glbCarSpec({ url: 'whiplash.glb', labelHeight: 3.4, rearZ: -3.1, bytes: 5132500, length: 6, yaw: -Math.PI / 2, wheelNodes: 'Cylinder' }),   // a .glb model file (glbcar.js)
+  car130: glbCarSpec({ url: 'models/130.glb', labelHeight: 3.4, rearZ: -3.1, bytes: 2879728, length: 6.2, paintName: 'body', wheelMaterials: ['tire', 'w_chrome', 'w_gold'] }),
+  pantera: glbCarSpec({ url: 'models/pantera.glb', labelHeight: 3.4, rearZ: -3.1, bytes: 853964, length: 6.2, paintName: '2_-_Default', wheelMaterials: ['Material_39'], skip: ['Material_44'] }),
+  e46: glbCarSpec({ url: 'models/e46.glb', labelHeight: 3.4, rearZ: -3.1, bytes: 10482404, length: 6.3, loose: true, solid: true }),
+  whiplash: glbCarSpec({ url: 'models/whiplash.glb', labelHeight: 3.4, rearZ: -3.1, bytes: 5132500, length: 6, yaw: -Math.PI / 2, wheelNodes: 'Cylinder' }),   // a .glb model file (glbcar.js)
   car: {
     labelHeight: 3.25, rearZ: -2.65,
     build(group, paint) {
