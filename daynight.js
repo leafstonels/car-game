@@ -10,12 +10,6 @@ const glowing = extra => ({ transparent: true, opacity: 0, depthWrite: false, bl
 const poolGlow = new THREE.MeshBasicMaterial(glowing({ map: soft, color: '#ffc978' }));
 const halo = new THREE.SpriteMaterial(glowing({ map: soft, color: '#ffe9b0' })), headHalo = halo.clone(); headHalo.color.set('#dbe9ff');
 const beamGlow = new THREE.MeshBasicMaterial(glowing({ vertexColors: true, color: '#cfe0ff', side: THREE.DoubleSide })), shaftGlow = beamGlow.clone(); shaftGlow.color.set('#ffcf85');
-// A see-through cone of light: bright at the tip, fading to nothing at the wide end.
-function cone(radius, length) {
-  const geo = new THREE.ConeGeometry(radius, length, 20, 6, true).translate(0, -length / 2, 0), p = geo.attributes.position, shade = [];
-  for (let i = 0; i < p.count; i++) { const v = Math.pow(Math.max(0, 1 + p.getY(i) / length), 2); shade.push(v, v, v); }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3)); return geo;
-}
 // Real lights. Their number never changes (that would stall the graphics), only their strength and place.
 const phone = matchMedia('(pointer: coarse)').matches;
 const heads = [0, 1].map(() => new THREE.SpotLight('#e4eeff', 0, 55, .42, .75, 2));
