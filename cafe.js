@@ -5,7 +5,7 @@ const CAFE_LEVELS = [ // time = road distance / your top speed x slack + spare s
 const CAFE_PLACES = [['Arena road', 193, 24], ['East road', 413, 26], ['Repair Flow corner', 152, 112], ['West avenue', 152, 268], ['Dealership street', 420, 235], ['East avenue', 322, 205], ['South street', 46, 235], ['Arena front', 46, 111]];
 const CAFE_ORDERS = ['2 iced lattes + cinnamon roll', 'Flat white + banana bread', '3 cappuccinos', 'Matcha latte + croissant', 'Mocha + 4 cookies'];
 const CAFE_TABLES = [[266, 49], [283, 49], [321, 49], [338, 49], [265, 12], [341, 12], [266, 59], [283, 59], [321, 59], [338, 59], [283, 40], [321, 40]];
-const CAFE_HEDGES = [[214, 235, 68, 71], [372, 392, 68, 71]];   // planters on the sand-coloured strips by the car parks
+const CAFE_HEDGES = [[210, 239, 65, 74], [368, 396, 65, 74]];   // planters on the sand-coloured strips by the car parks
 const CAFE_CARS = [214, 235, 371, 392].flatMap((x, c) => [0, 1, 2, 3, 4, 5, 6, 7, 8].filter(i => !((x === 235 || x === 371) && (i === 3 || i === 4))).map(i => ({ x, z: 8 + i * 6.5, full: (i + c) % 3 !== 0, colour: ['#e0b83a', '#4aa36a', '#7a5ac8', '#d9d9d9', '#303a46', '#e07a3a', '#3a7ad9', '#c24d6a'][(i * 3 + c) % 8] })));
 const CAFE_FENCES = [[210, 239, 64, 65], [368, 396, 64, 65]];
 const CAFE_CURBS = [[217, 389, 92, 93], [209, 210, 5, 74], [396, 397, 5, 74], [209, 397, 4, 5]];   // straight kerbs: the front (garden), the two sides, the back (all end exactly on each other's corners)
@@ -75,19 +75,20 @@ function buildCafe(g) {
     if (extra === 'chef') bit(new THREE.CylinderGeometry(.34, .25, .5, 12), hat, 0, 2.72, 0); else { bit(new THREE.CylinderGeometry(.29, .29, .14, 12), hat, 0, 2.52, 0); bit(cube(.3, .05, .3), hat, 0, 2.48, .26); }
     for (const side of [-1, 1]) { const arm = new THREE.Group(); arm.position.set(side * .54, 1.92, 0); arm.rotation.x = extra === 'tray' && side === 1 ? -1.45 : -.1; who.add(arm); bit(cube(.22, .85, .22), top, 0, -.42, 0, arm); bit(new THREE.SphereGeometry(.13, 8, 8), skin, 0, -.9, 0, arm); }
     if (extra === 'tray') { bit(new THREE.CylinderGeometry(.5, .5, .06, 14), '#c8ced8', .54, 1.92, 1); for (const d of [-.18, .18]) bit(new THREE.CylinderGeometry(.11, .09, .28, 8), '#f3e9d2', .54 + d, 2.1, 1); }
-    who.position.set(x, y, z); who.rotation.y = angle; g.add(who); return who;
+    who.position.set(x, y, z); who.scale.setScalar(1.35); who.rotation.y = angle; g.add(who); return who;
   };
   person(299, 61.8, .1, 0, '#f4f4f0', '#2a2e34', '#ffffff', '#c96f63', 'chef');   // takeaway kitchen
-  box(299.5, 306.5, 7.5, 9.3, .1, .9, wood);   // a step so the barista shows over the tall counter
-  person(303, 8.4, 1, 0, '#2f5d50', '#2a2e34', '#2b1b12', '#e8dccb');            // behind the drinks counter
+  box(299.5, 306.5, 7.4, 9.5, .1, .6, wood);   // a step so the barista shows over the tall counter
+  person(303, 8.4, .7, 0, '#2f5d50', '#2a2e34', '#2b1b12', '#e8dccb');            // behind the drinks counter
   cafeWaiter = person(302, 44.6, .14, Math.PI / 2, '#f4f4f0', '#1b1d22', '#7a2f2a', '#1b1d22', 'tray');
   // HIDDEN GEMS lettering: outside, left of each entrance (glows after dark), and inside on both roof gables
   const lettering = (w, h, x, y, z, turn, back, ink) => { const c = document.createElement('canvas'); c.width = 1024; c.height = Math.round(1024 * h / w); const t = c.getContext('2d');
     if (back) { t.fillStyle = back; t.fillRect(0, 0, c.width, c.height); } t.fillStyle = ink; t.textAlign = 'center'; t.textBaseline = 'middle'; t.font = `${Math.round(c.height * .68)}px Anton, Impact, sans-serif`; t.fillText('HIDDEN GEMS', 512, c.height * .54);
-    const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true })); p.position.set(x, y, z); p.rotation.y = turn; g.add(p); };
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true })); p.position.set(x, y, z); p.rotation.y = turn; g.add(p); return p; };
   const east = Math.PI / 2;
-  for (const [x, z, turn, out] of [[352.1, 51, east, 1], [254.9, 13, -east, -1]]) { lettering(12, 2.6, x, 4.6, z, turn, '#2b1b12', '#fff3df'); nightPlane(g, 17, 6, x + out * .12, 4.6, z, turn); }
-  lettering(24, 4, 255.62, 11.6, 35, east, null, '#2b1b12'); lettering(24, 4, 351.38, 11.6, 35, -east, null, '#2b1b12');
+  for (const [x, z, turn, out] of [[352.1, 51, east, 1], [254.9, 51, -east, -1]]) { lettering(12, 2.6, x, 4.6, z, turn, '#2b1b12', '#fff3df'); nightPlane(g, 17, 6, x + out * .12, 4.6, z, turn); }
+  for (const [x, turn, inward] of [[255.62, east, 1], [351.38, -east, -1]]) { lettering(24, 4, x, 11.6, 35, turn, null, '#2b1b12');
+    nightLight(lettering(24, 4, x + inward * .05, 11.6, 35, turn, null, '#ffd45a').material, 'opacity', 0, 1); nightPlane(g, 32, 9, x - inward * .05, 11.6, 35, turn); }   // gold letters and a halo after dark
   // entrances: timber posts, a striped awning and two lanterns on each drive-through doorway
   for (const [x, out] of [[352, 1], [255, -1]]) {
     for (const z of [20, 38]) { box(x - .4, x + .4, z - .5, z + .5, 0, 7, wood); box(x + out * .7 - .3, x + out * .7 + .3, z - .3, z + .3, 4.6, .8, '#ffd98a').material.emissive.set('#ffb545'); nightPlane(g, 4, 4, x + out * 1.1, 5, z, out * east); }
@@ -112,18 +113,19 @@ function buildCafe(g) {
 function cafeHud() {
   if (cafeUi) return cafeUi;
   const style = document.createElement('style'); style.textContent = `.cf-map,.cf-job{position:absolute;z-index:3;display:none;border:2px solid #10151f;background:#10151fe6;color:#fff3df}.world-mode .cf-map{display:block;left:16px;bottom:16px;width:260px!important;height:auto!important;border-radius:10px;cursor:pointer}.world-mode .cf-map.big{width:min(90%,640px)!important}@media(max-width:620px){.world-mode .cf-map:not(.big){width:160px!important}}.world-mode .cf-job{display:block;left:50%;top:76px;transform:translateX(-50%);padding:8px 16px;border-radius:99px;font-weight:800;white-space:nowrap}.world-mode .cf-job:empty{display:none}.world-mode .world-hint{bottom:200px}.world-mode .world-abilities{bottom:240px}
-.cf-menu{animation:cf-fade .3s;font-family:'Instrument Sans',sans-serif}.cf-menu button{color:inherit;font:inherit;cursor:pointer}.cf-menu button:disabled{opacity:.4;cursor:not-allowed}
-.cf-menu .cf-back{padding:10px 30px;border:0;border-radius:12px;background:#ffb62e;color:#0c0b0f;font:1.15rem Anton,sans-serif;letter-spacing:.07em;opacity:1}
-.cf-row3{position:relative;z-index:1;flex:1;min-height:0;display:flex;gap:14px;padding:clamp(12px,2.4vh,26px) clamp(10px,4vw,56px)}
-.cf-lane{display:flex;flex:1 1 0;min-width:0;overflow:hidden;border:1px solid var(--ah-line);border-radius:18px;background:rgba(0,0,0,.28);transition:flex-grow .6s cubic-bezier(.2,.8,.2,1),border-color .4s}
-.cf-row3:has(.on) .cf-lane{flex:0 0 clamp(62px,11vw,170px);transition:flex .6s cubic-bezier(.2,.8,.2,1),border-color .4s}.cf-row3:has(.on) .cf-lane.on{flex:1 1 100%;border-color:#ffb62e}
-.cf-menu .cf-gate{flex:0 0 100%;display:flex;justify-content:space-between;align-items:stretch;gap:10px;padding:clamp(12px,3vh,30px) clamp(8px,1.6vw,24px);border:0;background:none;text-align:left;overflow:hidden;transition:flex-basis .6s,background .3s}
-.cf-menu .cf-gate:hover{background:linear-gradient(180deg,rgba(255,182,46,.13),transparent 70%)}.cf-menu .on .cf-gate{flex-basis:clamp(62px,11vw,170px)}.on .ah-word{color:#ffb62e;-webkit-text-stroke-color:#ffb62e}
-.cf-row3:has(.on) .ah-gate-text{display:none}
-.cf-list{flex:1;min-width:0;overflow:auto;border-left:1px solid var(--ah-line);opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}.on .cf-list{opacity:1;visibility:visible;transition:opacity .4s .25s,visibility 0s .25s}
-.cf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:14px;padding:16px}.cf-menu .cf-card{text-align:left;padding:16px;border:1px solid var(--ah-line);border-radius:14px;background:rgba(0,0,0,.3);transition:transform .15s,border-color .15s}.cf-menu .cf-card:hover:enabled{border-color:#ffb62e;transform:translateY(-3px)}
-.cf-items{border-top:1px solid rgba(255,255,255,.14);padding-top:8px;margin:8px 0;min-height:80px}.cf-items p,.cf-row{display:flex;justify-content:space-between;margin:3px 0}.cf-menu em{font-style:normal;color:#ffb62e;font-weight:800}.cf-menu i{font-style:normal;color:#e5483f}
-.cf-veil{position:fixed;inset:0;z-index:5;display:grid;place-items:center;background:#000b;animation:cf-fade .2s}.cf-pop{position:relative;width:min(92vw,420px);box-sizing:border-box;padding:22px;background:#0c0b0f;border:2px solid #ffb62e;border-radius:14px;text-align:center}.cf-menu .cf-x{position:absolute;right:10px;top:10px;padding:4px 12px;border:2px solid #e5483f;border-radius:8px;background:none;color:#e5483f}.cf-pop .cf-items,.cf-row{text-align:left}.cf-menu .cf-go{width:100%;margin-top:14px;padding:10px;border:0;border-radius:10px;background:#ffb62e;color:#0c0b0f;font-weight:800}@keyframes cf-fade{from{opacity:0}}.cf-row3 .ah-word{font-size:clamp(2.2rem,min(12vh,9vw),8rem)}@media(max-width:620px){.cf-row3{gap:8px}.cf-row3 .ah-gate-text{display:none}}`;
+.cf-menu{position:fixed;inset:0;z-index:60;overflow:auto;color:var(--ink);background:radial-gradient(circle at 10% 0%,#fffdf5 0 10%,transparent 35%),var(--paper);font-family:Arial,Helvetica,sans-serif;animation:cf-fade .3s}.cf-menu button{font:inherit;color:var(--ink);cursor:pointer}.cf-menu button:disabled{opacity:.45;cursor:not-allowed}
+.cf-win{max-width:760px;margin:auto;padding:28px 16px}.cf-head{text-align:center;margin-bottom:22px}.cf-head h1{margin:0;font-size:clamp(2.6rem,8vw,5rem);font-style:italic;letter-spacing:-.06em;line-height:.9}.cf-head h1 span{color:var(--red)}
+.cf-tabs{position:relative;z-index:1;display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 14px -3px;--i:0}
+.cf-slider{position:absolute;top:0;bottom:0;width:calc((100% - 24px)/3);left:calc(var(--i)*((100% - 24px)/3 + 12px));box-sizing:border-box;background:var(--cream);border:3px solid var(--ink);border-bottom:0;border-radius:14px 14px 0 0;transition:left .45s cubic-bezier(.3,.8,.2,1)}
+.cf-slider::before,.cf-slider::after{content:"";position:absolute;bottom:0;width:14px;height:14px;border:solid var(--ink)}.cf-slider::before{right:100%;border-width:0 3px 3px 0;border-radius:0 0 14px}.cf-slider::after{left:100%;border-width:0 0 3px 3px;border-radius:0 0 0 14px}
+.cf-menu .cf-gate{position:relative;height:52px;margin-bottom:13px;border:2px solid var(--ink);border-radius:10px;font-size:1.15rem;font-weight:900;box-shadow:4px 4px 0 var(--ink);transition:margin .35s,height .35s,background-color .35s,box-shadow .35s,border-color .35s}
+.cf-gate:nth-of-type(1){background:#c4edff}.cf-gate:nth-of-type(2){background:#ffe9a3}.cf-gate:nth-of-type(3){background:#ffd2d2}
+.cf-menu .cf-gate.on{height:65px;margin-bottom:0;background:transparent;border-color:transparent;box-shadow:none}
+.cf-menu .cf-panel{padding:18px;min-height:240px}.cf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:14px;animation:cf-in .4s}.cf-grid[hidden]{display:none}
+.cf-menu .cf-card{text-align:left;padding:14px;background:#fff;border:2px solid var(--ink);border-radius:10px;transition:transform .12s,box-shadow .12s}.cf-menu .cf-card:hover:enabled{transform:translate(-3px,-3px);box-shadow:4px 4px 0 var(--ink)}
+.cf-items{border-top:2px solid #e7e0d1;padding-top:8px;margin:8px 0;min-height:76px}.cf-items p,.cf-row{display:flex;justify-content:space-between;margin:3px 0}.cf-menu em{font-style:normal;font-weight:900;color:#1d7fb0}.cf-menu i{font-style:normal;color:var(--red)}
+.cf-veil{position:fixed;inset:0;z-index:5;display:grid;place-items:center;background:#10151fb0;animation:cf-fade .2s}.cf-pop{position:relative;width:min(92vw,420px);box-sizing:border-box;padding:22px;background:var(--cream);border:3px solid var(--ink);border-radius:16px;box-shadow:7px 7px 0 var(--ink);text-align:center}
+.cf-menu .cf-x{position:absolute;right:12px;top:12px;padding:5px 12px;background:#ffd2d2;border:2px solid var(--ink);border-radius:8px;font-weight:900}.cf-pop .cf-items,.cf-row{text-align:left}.cf-menu .cf-go{width:100%;margin-top:14px;padding:12px;background:#c4edff;border:2px solid var(--ink);border-radius:10px;font-weight:900}@keyframes cf-fade{from{opacity:0}}@keyframes cf-in{from{opacity:0;transform:translateX(40px)}}`;
   document.head.append(style);
   const host = worldEl('world-hint').parentNode, map = document.createElement('canvas'), job = document.createElement('div');
   map.className = 'cf-map'; map.width = 520; map.height = 340; job.className = 'cf-job'; host.append(map, job);
@@ -152,16 +154,16 @@ function openCafe(car) {
   const speed = vehicleById(car.vehicle).topSpeed; car.speed = 0;
   CAFE_LEVELS.forEach((level, i) => cafeBoard[i] = Array.from({ length: 3 + Math.random() * 3 | 0 }, () => cafeOrder(level, speed)));
   const starters = cafeBoard[0].every(o => o.fine > cafeMoney()) ? Array.from({ length: 4 }, () => cafeOrder(CAFE_LEVELS[0], speed, true)) : [];
-  cafeMenu = document.createElement('div'); cafeMenu.className = 'arena-hub is-open cf-menu'; document.body.append(cafeMenu);
+  cafeMenu = document.createElement('div'); cafeMenu.className = 'cf-menu'; document.body.append(cafeMenu);
   const list = o => o.items.map(([n, q]) => `<p><span>${n}</span><span>x${q}</span></p>`).join('');
   const el = (tag, cls, html, parent, click) => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; if (click) e.onclick = click; parent.append(e); return e; };
-  el('div', 'ah-beams', '', cafeMenu); const top = el('header', 'ah-top', '', cafeMenu);
-  el('button', 'ah-back cf-back', 'Back', top, cafeClose); el('h2', 'ah-heading', 'Hidden Gems', top); el('div', 'ah-balance', `<small>Balance</small><strong>${formatMoney(cafeMoney())}</strong>`, top);
-  const row = el('main', 'cf-row3', '', cafeMenu), blurbs = ['Plenty of time, small tips.', 'A fair clock, better pay.', 'Flat out, biggest pay.'];
+  const win = el('div', 'cf-win', '', cafeMenu); el('button', 'cf-x', 'X', win, cafeClose);
+  el('header', 'cf-head', `<p class="eyebrow">TAKEAWAY ORDERS · BALANCE ${formatMoney(cafeMoney())}</p><h1>HIDDEN <span>GEMS</span></h1>`, win);
+  const tabs = el('nav', 'cf-tabs', '<i class="cf-slider"></i>', win), panel = el('section', 'panel cf-panel', '', win), grids = [];
+  const select = n => { tabs.style.setProperty('--i', n); tabs.querySelectorAll('.cf-gate').forEach((b, i) => b.classList.toggle('on', i === n)); grids.forEach((g, i) => g.hidden = i !== n); };
   CAFE_LEVELS.forEach((level, i) => {
-    const lane = el('section', 'cf-lane', '', row);
-    el('button', 'cf-gate', `<span class="ah-word">${level.name}</span><span class="ah-gate-text">${blurbs[i]}</span>`, lane, () => [...row.children].forEach(other => other.classList.toggle('on', other === lane)));
-    const grid = el('div', 'cf-grid', '', el('div', 'cf-list', '', lane));
+    el('button', 'cf-gate', level.name, tabs, () => select(i));
+    const grid = el('div', 'cf-grid', '', panel); grids.push(grid);
     for (const o of [...(i === 0 ? starters : []), ...cafeBoard[i]].slice(0, 5)) {
       const locked = o.fine > cafeMoney();
       const card = el('button', 'cf-card', `order no : ${o.no}<div class="cf-items">${list(o)}</div><em>${locked ? 'LOCKED · need ' + formatMoney(o.fine) : '+' + formatMoney(o.pay)}</em>`, grid, () => {
@@ -172,6 +174,7 @@ function openCafe(car) {
       card.disabled = locked;
     }
   });
+  select(0);
 }
 let cafeTop = null;
 function cafeSnapshot() {   // one real top-down render of the world, reused by the map
