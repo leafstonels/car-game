@@ -462,6 +462,8 @@ function worldObstacleList(world = WORLD) {
   for (const green of lotGreens(world)) boxes.push({ ...green, kind: 'curb' });   // the kerbed tree beds
   return boxes;
 }
+// Everything low enough to jump over: kerbs, low borders, planters, garden beds and the road medians (which have no kind).
+const isKerb = box => !box.kind || ['curb', 'lot-wall', 'dealer-border', 'arena-border', 'repair-border', 'planter', 'garden'].includes(box.kind);
 const WORLD_OBSTACLES = worldObstacleList().concat(roadMedians());   // the main-street medians are solid
 
 // Pushes a car out of anything solid it overlaps and slows it by how head-on the hit was. Returns true if it hit something.
@@ -905,7 +907,7 @@ function worldFrame(dt) {
   const input = localInput(); // boost (Shift) and jump (F) work for any vehicle that has them: built in, or installed at the repair shop
   drive(car, input, dt, Date.now());
   if (carModels.p1) carModels.p1.userData.steer = car.steer || 0;
-  resolveWorldCollisions(car, car.y > .3 ? WORLD_OBSTACLES.filter(box => box.kind !== 'curb' && box.kind !== 'lot-wall') : WORLD_OBSTACLES);   // a jump clears kerbs
+  resolveWorldCollisions(car, car.y > .3 ? WORLD_OBSTACLES.filter(box => !isKerb(box)) : WORLD_OBSTACLES);   // a jump clears kerbs
   car.x = worldClamp(car.x, 1, WORLD.width - 1); car.z = worldClamp(car.z, 1, WORLD.depth - 1);
   const model = carModels.p1; model.position.set(car.x, car.y || 0, car.z); model.rotation.y = car.angle;
   if (model.userData.wheels) glbCarAnimate(model, car.speed, dt);   // spinning and steering wheels (glbcar.js)
