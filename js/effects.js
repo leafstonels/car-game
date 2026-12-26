@@ -8,9 +8,10 @@ const flameMat = new THREE.SpriteMaterial({ map: flameShape, transparent: true, 
 function exhaustFlame(delayMs = 0) {
   setTimeout(() => {
     const model = carModels.p1, at = model?.userData.at; if (!at || !worldMode || home.open) return;
-    const size = 1.5 + Math.random() * .9;
-    const flames = [-1, 1].map(side => { const s = new THREE.Sprite(flameMat); s.scale.set(size, size * .75, 1); s.position.set(side * at.side * .55, .6, at.rear - .55); model.add(s); return s; });
-    setTimeout(() => model.remove(...flames), 130);
+    const size = 1.1 + Math.random() * .7;
+    const flames = [-1, 1].map(side => { const s = new THREE.Sprite(flameMat); s.scale.set(size, size * .75, 1); s.position.set(side * at.side * .55, .6, at.rear - .55); return s; });
+    const burst = new THREE.Group(); burst.add(...flames); model.add(burst);   // in a group: the game hides loose sprites on your car (your name tag)
+    setTimeout(() => model.remove(burst), 130);
   }, delayMs);
 }
 // Speed blur: the finished picture is smeared outwards from around your car, more the faster you go. Off on phones.
