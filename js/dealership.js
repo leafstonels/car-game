@@ -55,6 +55,8 @@ const SHOP_CARS = Object.freeze([
   { id: 'pantera', title: 'PANTERA', price: 175000, blurb: 'Italian wedge, American muscle.' },
   { id: 'e46', title: 'E46 SEDAN', price: 90000, blurb: 'The sedan that loves corners.' },
   { id: 'whiplash', title: 'WHIPLASH', price: 200000, blurb: 'Very fast. Do not get hit.' },
+  { id: 'lfa', title: 'LEXUS LFA', price: 250000, blurb: 'Ten cylinders, one glorious noise.' },
+  { id: 'gullwing', title: 'GULLWING', price: 220000, blurb: 'The 300 SL. An old legend that still runs.' },
 ]);
 
 // The paint colours. Every car also gets its own factory colour as the first circle ("Stock").

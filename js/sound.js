@@ -5,7 +5,7 @@ const snd = { ctx: null, last: 0 };
 const ENGINES = { engine1: 1039, engine2: 689, engine3: 767, engine4: 979, engine5: 901 };   // straight six, V8, flat four, Italian V8, V10
 const OFF_THROTTLE = ['engine4', 'engine5'];   // these also have files for when you lift off: engine4-off2000 ... engine4-off6000
 // Which car gets which engine: change these to try them out.
-const CAR_ENGINE = { car: 'engine1', e46: 'engine1', pantera: 'engine2', whiplash: 'engine4', tank: 'engine2', roadster: 'engine3', car130: 'engine5' };
+const CAR_ENGINE = { car: 'engine1', e46: 'engine1', pantera: 'engine2', whiplash: 'engine4', tank: 'engine2', roadster: 'engine3', car130: 'engine5', lfa: 'engine5', gullwing: 'engine2' };
 // Your own recordings, placed in the sounds folder. If a file is missing, the built-in sound is used.
 const SOUND_FILES = { horn: 'sounds/horn.mp3' };
 snd.volume = { master: 1, car: .8, fx: .8, music: .8 };

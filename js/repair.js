@@ -161,7 +161,7 @@ const rpCategories = id => [
   { key: 'engine', name: 'ENGINE', sub: level => (level ? STAGE_NAMES[level] : 'STOCK'), max: 3 },
   { key: 'paint', name: 'PAINT', sub: () => rpPaintName(), max: 0 },
   { key: 'nitro', name: 'NITRO', sub: level => (level ? STAGE_NAMES[level] : vehicleById(id).boost ? 'BUILT IN' : 'NONE'), max: 3 },
-  { key: 'special', name: SPECIALS[id].name, sub: level => (level ? STAGE_NAMES[level] : id === 'roadster' ? 'BUILT IN' : id === 'car' || ['car130', 'pantera', 'e46', 'whiplash'].includes(id) ? 'NONE' : 'STOCK'), max: 3 },
+  { key: 'special', name: SPECIALS[id].name, sub: level => (level ? STAGE_NAMES[level] : id === 'roadster' ? 'BUILT IN' : id === 'car' || ['car130', 'pantera', 'e46', 'whiplash', 'lfa', 'gullwing'].includes(id) ? 'NONE' : 'STOCK'), max: 3 },
   { key: 'guns', name: 'GUNS', sub: level => (level ? 'INSTALLED' : 'NONE'), max: 1 },
 ];
 const rpCar = () => garage.equipped;
@@ -177,7 +177,7 @@ function rpOptions() {
   if (name === 'paint') return shopPaintsFor(id).map(paint => ({ label: paint.name.toUpperCase(), colour: paint.hex, state: garage.owned[id].colour === paint.hex ? 'on' : 'free', detail: garage.owned[id].colour === paint.hex ? 'APPLIED' : 'FREE', tune }));
   if (name === 'guns') return [{ label: 'NO GUNS', state: tune.guns ? 'locked' : 'on', detail: tune.guns ? '' : 'FITTED', tune: { ...tune, guns: 0 }, level: 0 }, { label: GUNS.name, state: tune.guns ? 'on' : 'buy', detail: tune.guns ? 'INSTALLED' : '', price: REPAIR_PRICES.guns[0], level: 1, tune: { ...tune, guns: 1 }, text: GUNS.blurb }];
   const key = name, base = vehicleById(id), special = key === 'special';
-  const stock = key === 'engine' ? 'STOCK ENGINE' : key === 'nitro' ? (base.boost ? 'FACTORY NITRO' : 'NO NITRO') : (id === 'roadster' ? 'FACTORY HOP' : id === 'car' || ['car130', 'pantera', 'e46', 'whiplash'].includes(id) ? 'NO JETS' : 'FACTORY LOADER');
+  const stock = key === 'engine' ? 'STOCK ENGINE' : key === 'nitro' ? (base.boost ? 'FACTORY NITRO' : 'NO NITRO') : (id === 'roadster' ? 'FACTORY HOP' : id === 'car' || ['car130', 'pantera', 'e46', 'whiplash', 'lfa', 'gullwing'].includes(id) ? 'NO JETS' : 'FACTORY LOADER');
   out.push({ label: stock, state: tune[key] === 0 ? 'on' : 'locked', detail: tune[key] === 0 ? 'FITTED' : '', level: 0, tune: { ...tune, [key]: 0 } });
   for (let level = 1; level <= TUNE_MAX[key]; level++) {
     const state = tune[key] >= level ? 'on' : tune[key] === level - 1 ? 'buy' : 'locked';
@@ -689,4 +689,4 @@ function repairAbilityHud(car) {   // two bars above the speed: they refill whil
 }
 
 // the other model cars use the 130's upgrades
-function shareWith130(table) { for (const id of ['pantera', 'e46', 'whiplash']) table[id] = table.car130; return table; }
+function shareWith130(table) { for (const id of ['pantera', 'e46', 'whiplash', 'lfa', 'gullwing']) table[id] = table.car130; return table; }

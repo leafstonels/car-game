@@ -169,7 +169,7 @@ const ABOUT = `<p>Road Rumble is a car combat game set in an open town.</p><ul>
 <li><b>Map:</b> M opens the whole town, Z enlarges the small map.</li><li>Drive onto the <b>gold platform</b> at the dealership to buy cars.</li><li>Drive onto the <b>lift</b> at the repair shop to upgrade them.</li>
 <li>Drive onto the <b>red disc</b> at the arena for 1v1 matches and bets. The last car standing wins.</li>
 <li><b>Singleplayer</b> is your own town. <b>Multiplayer</b> shares it with up to ${ROOM_MAX} drivers; you can see each other, but not shoot or collide.</li></ul>
-<p style="font-size:.75rem">Car models: “130” and “Pan” by mononofu, “BMW E46” by ROH3D (all CC BY 4.0), “Whiplash” by Tryc. All from Sketchfab.</p>`;
+<p style="font-size:.75rem">Car models: “130” and “Pan” by mononofu, “BMW E46” by ROH3D (all CC BY 4.0), “Whiplash” by Tryc. All from Sketchfab.</p><p><small>3D models (CC BY 4.0): <a href="https://sketchfab.com/3d-models/lexus-lfa-nurburgring-package-0e46dc9af8b1459c89bb59407d1aa86b" target="_blank" rel="noopener">Lexus LFA</a> by amogusstrikesback2 and <a href="https://sketchfab.com/3d-models/mercedes-benz-300-sl-gullwing-505241c829c540a4921533000736904e" target="_blank" rel="noopener">Mercedes-Benz 300 SL Gullwing</a> by Lexyc16.</small></p>`;
 homeEl.addEventListener('click', event => {
   const what = event.target.closest('button')?.dataset.home; if (!what) return; event.target.closest('button').blur();
   if (what === 'garage') { shopOwnedOnly = true; document.querySelector('#dealership').classList.add('as-garage'); openDealership(); }

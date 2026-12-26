@@ -139,4 +139,20 @@ const VEHICLES = Object.freeze([
     model: 'whiplash',
     paint: { p1: { body: '#c9302c', accent: '#c9efff' }, p2: { body: '#d4452e', accent: '#f1b0a8' } },
   },
+  {
+    id: 'lfa', name: 'LEXUS LFA', description: 'A screaming V10. Very fast and precise.',
+    maxHealth: 120, damage: 25, fireCooldownMs: 1400, topSpeed: 14.2, turnRate: 2.6, hitRadius: 2.4, shellScale: 1.05,
+    worldFootprint: { offset: 1.1, radius: 1.5 },
+    boost: { durationMs: 1800, cooldownMs: 6000, speedMultiplier: 1.6 },
+    model: 'lfa',
+    paint: { p1: { body: '#e9e9e6', accent: '#c9efff' }, p2: { body: '#d4452e', accent: '#f1b0a8' } },
+  },
+  {
+    id: 'gullwing', name: '300 SL GULLWING', description: 'A silver classic: tough and steady.',
+    maxHealth: 160, damage: 25, fireCooldownMs: 1700, topSpeed: 12.6, turnRate: 2.3, hitRadius: 2.4, shellScale: 1.05,
+    worldFootprint: { offset: 1.1, radius: 1.5 },
+    boost: { durationMs: 1800, cooldownMs: 6000, speedMultiplier: 1.6 },
+    model: 'gullwing',
+    paint: { p1: { body: '#c4c8cc', accent: '#c9efff' }, p2: { body: '#d4452e', accent: '#f1b0a8' } },
+  },
 ]);
