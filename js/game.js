@@ -1048,13 +1048,18 @@ function updateAbilities(car, vehicle, input, now) {
   const age = now - (car.jumpStartedAt ?? -1e12), t = jump ? age / jump.durationMs : 2;
   car.y = jump && t >= 0 && t < 1 ? 4 * jump.height * t * (1 - t) : 0; // a smooth arc: 0 -> height -> 0
 }
+const WORLD_PICKUP_SECONDS = 3.5;   // bigger = slower pick-up in the open world (time to top speed is about 1.4 times this)
 function drive(car, input, dt, now) {
   if (car.eliminated) return;
   const vehicle = vehicleOf(car);
   updateAbilities(car, vehicle, input, now);
   const airborne = car.y > 0, boosting = now < (car.boostUntil || 0);
   const topSpeed = vehicle.topSpeed * (boosting ? vehicle.boost.speedMultiplier : 1);
-  if (!airborne) { // in the air you keep your momentum: no throttle, no friction
+  // Open world: speed builds up gradually (about 5 seconds to top speed; boost pulls 2.5 times harder).
+  const buildingUp = worldMode && input.up && !input.down && car.speed >= 0 && car.speed < topSpeed;
+  if (!airborne && buildingUp) {
+    car.speed = Math.min(topSpeed, car.speed + topSpeed / WORLD_PICKUP_SECONDS * (1 - .5 * car.speed / topSpeed) * (boosting ? 2.5 : 1) * dt);
+  } else if (!airborne) { // in the air you keep your momentum: no throttle, no friction
     const throttle = topSpeed * -Math.log(CONFIG.drag); // the push that settles at exactly topSpeed once friction balances it
     car.speed += (input.up ? throttle : input.down ? -throttle * .75 : 0) * dt;
     car.speed *= Math.pow(CONFIG.drag, dt);
@@ -1315,6 +1320,9 @@ function followLocalCar(dt) {
   desiredCamera.set(viewed.x - forwardX * 8.2, 4.8 + (viewed.y || 0) * .5, viewed.z - forwardZ * 8.2);
   camera.position.lerp(desiredCamera, 1 - Math.exp(-dt * 6)); // same feel at 60 fps, but frame-rate independent
   cameraTarget.set(viewed.x + forwardX * 7, 1.25 + (viewed.y || 0) * .6, viewed.z + forwardZ * 7); camera.lookAt(cameraTarget);
+  // the view widens as you go faster (open world only)
+  const pace = worldMode ? Math.min(1.5, Math.abs(viewed.speed || 0) / vehicleOf(viewed).topSpeed) : 0, fov = camera.fov + (64 + pace * 10 - camera.fov) * Math.min(1, dt * 3);
+  if (Math.abs(fov - camera.fov) > .01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
 function healthPercent(car) { return Math.round(clamp(car.health / (car.maxHealth || vehicleOf(car).maxHealth), 0, 1) * 100); }
 function healthColor(value) { return value > 55 ? '' : value > 25 ? '#ffd64c' : '#fa5959'; }
