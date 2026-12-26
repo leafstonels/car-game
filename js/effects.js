@@ -1,15 +1,16 @@
 /* ROAD RUMBLE — speed blur and exhaust flames. Loaded last. */
 // Flames out of the back of your car, in time with an exhaust pop (sound.js calls this).
-const flameMats = [['#ff7a18', THREE.NormalBlending], ['#fff1a8', THREE.AdditiveBlending]]
-  .map(([color, blending]) => new THREE.SpriteMaterial({ map: soft, color, blending, transparent: true, depthWrite: false }));
+const flameShape = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), fade = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  for (const [stop, colour] of [[0, '#fffff0'], [.22, '#ffe45c'], [.5, '#ff7a18'], [.75, '#ff3b0099'], [1, '#ff200000']]) fade.addColorStop(stop, colour);
+  g.fillStyle = fade; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
+flameShape.colorSpace = THREE.SRGBColorSpace;
+const flameMat = new THREE.SpriteMaterial({ map: flameShape, transparent: true, depthWrite: false });
 function exhaustFlame(delayMs = 0) {
   setTimeout(() => {
     const model = carModels.p1, at = model?.userData.at; if (!at || !worldMode || home.open) return;
-    const size = .9 + Math.random() * .7, flames = [];
-    for (const side of [-1, 1]) flameMats.forEach((mat, i) => {
-      const s = new THREE.Sprite(mat); s.scale.setScalar(size * (i ? .55 : 1)); s.position.set(side * at.side * .55, .5, at.rear - (i ? .2 : .45)); model.add(s); flames.push(s);
-    });
-    setTimeout(() => model.remove(...flames), 80);
+    const size = 1.5 + Math.random() * .9;
+    const flames = [-1, 1].map(side => { const s = new THREE.Sprite(flameMat); s.scale.set(size, size * .75, 1); s.position.set(side * at.side * .55, .6, at.rear - .55); model.add(s); return s; });
+    setTimeout(() => model.remove(...flames), 130);
   }, delayMs);
 }
 // Speed blur: the finished picture is smeared outwards from around your car, more the faster you go. Off on phones.
@@ -33,14 +34,15 @@ function exhaustFlame(delayMs = 0) {
     const before = renderer.info.render.frame; sharpFrame(dt);
     const car = state?.cars?.p1;
     if (!car || home.open || renderer.info.render.frame === before) return;   // nothing new was drawn
-    const pace = Math.abs(car.speed || 0) / (vehicleById(car.vehicle) || vehicleById('car')).topSpeed;
+    const pace = Math.abs(car.speed || 0) / ((vehicleById(car.vehicle) || vehicleById('car')).topSpeed * WORLD_SPEED);
     amount += (Math.max(0, Math.min(1, (pace - .5) * 1.1)) - amount) * Math.min(1, dt * 4);
-    if (amount < .03) return;
+    const strength = amount * motionBlur / 60;   // the slider in Settings; 60 is the normal look
+    if (strength < .03) return;
     renderer.getDrawingBufferSize(size);
     if (!picture || picture.image.width !== size.x || picture.image.height !== size.y) {
       picture?.dispose(); picture = new THREE.FramebufferTexture(size.x, size.y); picture.minFilter = picture.magFilter = THREE.LinearFilter; material.uniforms.picture.value = picture;
     }
-    renderer.copyFramebufferToTexture(corner, picture); material.uniforms.amount.value = amount;
+    renderer.copyFramebufferToTexture(corner, picture); material.uniforms.amount.value = strength;
     const clear = renderer.autoClear; renderer.autoClear = false; renderer.render(flat, lens); renderer.autoClear = clear;
   };
 })();

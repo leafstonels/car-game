@@ -34,7 +34,7 @@ function soundStart() {
   const load = url => fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
     .then(data => new Promise((ok, no) => ctx.decodeAudioData(data, ok, no)));
   for (const [name, url] of Object.entries(SOUND_FILES)) load(url).then(buffer => { snd[name] = buffer; }).catch(() => console.warn('sound file not found, using the built-in one:', url));
-  snd.nitro = hiss('bandpass', 900); snd.skid = hiss('bandpass', 2600);
+  snd.nitro = hiss('bandpass', 900); snd.wind = hiss('lowpass', 700); snd.skid = hiss('bandpass', 2600);
 }
 // Loads an engine the first time a car needs it. null = still loading, false = files missing.
 function engineSet(name) {
@@ -82,15 +82,15 @@ let tuneAt = 0, tuneStep = 0, heard = {};
 function driveSound() {
   const ctx = snd.ctx, car = state?.cars?.p1; if (!ctx || ctx.state !== 'running' || !car) return;
   const since = Math.min(.1, (performance.now() - snd.last) / 1000); snd.last = performance.now();
-  const spec = vehicleById(car.vehicle) || vehicleById('car'), speed = Math.abs(car.speed || 0), share = Math.min(1.3, speed / spec.topSpeed);
+  const spec = vehicleById(car.vehicle) || vehicleById('car'), speed = Math.abs(car.speed || 0), share = Math.min(1.3, speed / (spec.topSpeed * WORLD_SPEED));
   // Revs rise smoothly with speed. Once you hold top speed they ease down to a calm cruising note.
   const holding = share > .92 && share < 1.05 && !!keys.w;
   snd.cruise = (snd.cruise || 0) + ((holding ? 1 : 0) - (snd.cruise || 0)) * Math.min(1, since * 1.5);
-  const cruise = snd.cruise, pull = share <= 1 ? 1000 + share * 3200 : Math.min(6000, 4200 + (share - 1) / .6 * 1800), rpm = pull + (2600 - pull) * cruise;
+  const cruise = snd.cruise, pull = share <= 1 ? 1000 + share * 3200 : Math.min(6000, 4200 + (share - 1) / .6 * 1800), rpm = pull + (3600 - pull) * cruise;
   const deep = car.vehicle.startsWith('tank') ? .7 : 1, gas = keys.w ? 1 : 0, loud = home.open ? 0 : 1;
   for (const { o, ratio } of snd.pipes) fadeTo(o.frequency, (30 + rpm / 50) * deep * ratio);
   fadeTo(snd.tone.frequency, 300 + share * 900);
-  const set = engineSet(CAR_ENGINE[car.vehicle] || 'engine1');
+  const set = engineSet(CAR_ENGINE[car.vehicle.split('~')[0]] || 'engine1');
   if (snd.real && snd.real !== set) fadeTo(snd.real.gain.gain, 0);   // you changed car
   snd.real = set || null;
   fadeTo(snd.engine.gain, set !== false ? 0 : (.07 + Math.min(1, share) * .09) * loud);
@@ -113,9 +113,10 @@ function driveSound() {
       fadeTo(l.mix.gain, level, .08);
       fadeTo(l.s.playbackRate, rpm / l.rpm * deep, .08);
     });
-    const open = lift ? 8000 : gas ? 6000 : 2200; fadeTo(muffle.frequency, open + (2600 - open) * cruise, .12);   // without its own off-throttle files, just duller
-    fadeTo(gain.gain, (.22 + Math.min(1, share) * .14 + gas * .1) * (1 - .3 * cruise) * loud, .1);
+    const open = lift ? 8000 : gas ? 6000 : 2200; fadeTo(muffle.frequency, open + (5000 - open) * cruise, .12);   // without its own off-throttle files, just duller
+    fadeTo(gain.gain, (.22 + Math.min(1, share) * .14 + gas * .1) * (1 - .12 * cruise) * loud, .1);
   }
+  fadeTo(snd.wind.gain, home.open ? 0 : Math.max(0, share - .3) * .22, .2);   // wind rises with speed
   fadeTo(snd.nitro.gain, boosting ? .1 : 0); fadeTo(snd.skid.gain, braking ? .07 : 0);
   if (airborne && !heard.airborne) blip(180, .3, { to: 520, volume: .18 });
   if (!airborne && heard.airborne) blip(300, .25, { noisy: true, volume: .5 });
@@ -127,7 +128,7 @@ function driveSound() {
   if ((cafeMenu || Math.hypot(car.x - 302, car.z - 45) < 55) && performance.now() > tuneAt) { tuneAt = performance.now() + 330; blip(TUNE[tuneStep++ % TUNE.length] * 2, .6, { type: 'triangle', volume: .07, bus: 'music' }); }
 }
 // Silence the running sounds when the world is not being driven (arena, hidden tab).
-setInterval(() => { if (snd.ctx && performance.now() - snd.last > 250) for (const g of [snd.engine, snd.nitro, snd.skid, ...(snd.real ? [snd.real.gain] : [])]) fadeTo(g.gain, 0); }, 200);
+setInterval(() => { if (snd.ctx && performance.now() - snd.last > 250) for (const g of [snd.engine, snd.wind, snd.nitro, snd.skid, ...(snd.real ? [snd.real.gain] : [])]) fadeTo(g.gain, 0); }, 200);
 document.addEventListener('visibilitychange', () => { if (snd.ctx) document.hidden ? snd.ctx.suspend() : snd.ctx.resume(); });
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, soundStart, true);
 addEventListener('keydown', e => { if (e.code === 'KeyH' && !e.repeat && worldMode && !home.open && !/INPUT|TEXTAREA/.test(e.target.tagName)) horn(); });

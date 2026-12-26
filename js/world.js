@@ -943,7 +943,7 @@ function renderWorldHud() {
   if (photo && typeof helmetSvg === 'function') photo.innerHTML = helmetSvg(driver.idNo);
   if (money) money.textContent = formatMoney(worldMoney).slice(1);
 }
-function updateWorldHud(car) { setText(ui.speed, Math.round(Math.abs(car.speed) * 10)); if (typeof repairAbilityHud === 'function') repairAbilityHud(car); }
+function updateWorldHud(car) { setText(ui.speed, Math.round(Math.abs(car.speed) * 10 / WORLD_SPEED)); if (typeof repairAbilityHud === 'function') repairAbilityHud(car); }
 function wireWorldHud() {
   if (worldHudWired) return; worldHudWired = true;
   const on = (id, type, handler) => worldEl(id)?.addEventListener(type, handler);

@@ -1048,10 +1048,11 @@ function updateAbilities(car, vehicle, input, now) {
   const age = now - (car.jumpStartedAt ?? -1e12), t = jump ? age / jump.durationMs : 2;
   car.y = jump && t >= 0 && t < 1 ? 4 * jump.height * t * (1 - t) : 0; // a smooth arc: 0 -> height -> 0
 }
+const WORLD_SPEED = 1.35;   // how much faster cars really move in the open world (the speedometer numbers stay the same)
 const WORLD_PICKUP_SECONDS = 3.5;   // bigger = slower pick-up in the open world (time to top speed is about 1.4 times this)
 function drive(car, input, dt, now) {
   if (car.eliminated) return;
-  const vehicle = vehicleOf(car);
+  const base = vehicleOf(car), vehicle = worldMode ? { ...base, topSpeed: base.topSpeed * WORLD_SPEED } : base;
   updateAbilities(car, vehicle, input, now);
   const airborne = car.y > 0, boosting = now < (car.boostUntil || 0);
   const topSpeed = vehicle.topSpeed * (boosting ? vehicle.boost.speedMultiplier : 1);
@@ -1317,11 +1318,13 @@ const desiredCamera = new THREE.Vector3();
 function followLocalCar(dt) {
   const viewed = state.cars[role === 'guest' ? 'p2' : 'p1']; if (!viewed) return;
   const forwardX = Math.sin(viewed.angle), forwardZ = Math.cos(viewed.angle);
-  desiredCamera.set(viewed.x - forwardX * 8.2, 4.8 + (viewed.y || 0) * .5, viewed.z - forwardZ * 8.2);
-  camera.position.lerp(desiredCamera, 1 - Math.exp(-dt * 6)); // same feel at 60 fps, but frame-rate independent
+  // in the open world the camera drops closer and the view widens as you go faster
+  const pace = worldMode ? Math.min(1.5, Math.abs(viewed.speed || 0) / (vehicleOf(viewed).topSpeed * WORLD_SPEED)) : 0;
+  const back = 8.2 - 1.3 * Math.min(1, pace);
+  desiredCamera.set(viewed.x - forwardX * back, 4.8 - .8 * Math.min(1, pace) + (viewed.y || 0) * .5, viewed.z - forwardZ * back);
+  camera.position.lerp(desiredCamera, 1 - Math.exp(-dt * (6 + pace * 5))); // same feel at 60 fps, but frame-rate independent
   cameraTarget.set(viewed.x + forwardX * 7, 1.25 + (viewed.y || 0) * .6, viewed.z + forwardZ * 7); camera.lookAt(cameraTarget);
-  // the view widens as you go faster (open world only)
-  const pace = worldMode ? Math.min(1.5, Math.abs(viewed.speed || 0) / vehicleOf(viewed).topSpeed) : 0, fov = camera.fov + (64 + pace * 10 - camera.fov) * Math.min(1, dt * 3);
+  const fov = camera.fov + (64 + pace * 17 - camera.fov) * Math.min(1, dt * 3);
   if (Math.abs(fov - camera.fov) > .01) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
 function healthPercent(car) { return Math.round(clamp(car.health / (car.maxHealth || vehicleOf(car).maxHealth), 0, 1) * 100); }

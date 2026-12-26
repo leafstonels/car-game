@@ -4,6 +4,9 @@ const ACTIONS = [['forward', 'Accelerate', 'w', 'KeyW'], ['back', 'Brake / rever
 const defaultBinds = () => Object.fromEntries(ACTIONS.map(a => [a[0], a[3]]));
 let binds = defaultBinds(), waitingFor = '', escTimer = 0;
 try { Object.assign(binds, JSON.parse(localStorage.getItem('rr-keys') || '{}')); } catch (e) { /* defaults */ }
+let motionBlur = 60;   // 0 to 100
+try { const saved = localStorage.getItem('rr-blur'); if (saved !== null) motionBlur = Number(saved); } catch (e) { /* default */ }
+const blurRow = () => matchMedia('(pointer: coarse)').matches ? '' : `<label class="line"><span>Motion blur</span><input type="range" min="0" max="100" value="${motionBlur}" data-blur></label>`;
 const saveBinds = () => { try { localStorage.setItem('rr-keys', JSON.stringify(binds)); } catch (e) { /* not saved */ } };
 const keyName = code => code.replace(/^(Key|Digit)/, '').replace(/^(Shift|Control|Alt)Left$/, '$1').replace(/^Arrow(.*)/, 'Arrow $1');
 
@@ -19,9 +22,10 @@ const esc = document.querySelector('#esc'), escBox = esc.firstChild;
 const button = (act, text, cls = '') => `<button type="button" data-esc="${act}" class="${cls}">${text}</button>`;
 function escPage(page) {
   clearInterval(escTimer); waitingFor = ''; esc.dataset.page = page;
-  const back = button('main', 'Back');
-  if (page === 'main' && home.open) escBox.innerHTML = '<h2>SETTINGS</h2>' + button('theme', themeLabel()) + button('sounds', 'Sounds') + button('controls', 'Controls') + button('close', 'Back');
-  else if (page === 'main') escBox.innerHTML = '<h2>MENU</h2>' + button('close', 'Return to game') + (net.room ? button('players', 'Players') : '') + button('sounds', 'Sounds') + button('controls', 'Controls') + button('home', 'Back to home', 'warn');
+  const back = button(home.open ? 'main' : 'settings', 'Back');
+  if (page === 'main' && home.open) escBox.innerHTML = '<h2>SETTINGS</h2>' + blurRow() + button('theme', themeLabel()) + button('sounds', 'Sounds') + button('controls', 'Controls') + button('close', 'Back');
+  else if (page === 'main') escBox.innerHTML = '<h2>MENU</h2>' + button('close', 'Return to game') + (net.room ? button('players', 'Players') : '') + button('settings', 'Settings') + button('home', 'Back to home', 'warn');
+  if (page === 'settings') escBox.innerHTML = '<h2>SETTINGS</h2>' + blurRow() + button('sounds', 'Sounds') + button('controls', 'Controls') + button('main', 'Back');
   if (page === 'players') { escPlayers(); escTimer = setInterval(escPlayers, 1000); }
   if (page === 'sounds') escBox.innerHTML = '<h2>SOUNDS</h2>' + [['master', 'Everything'], ['car', 'Car and horn'], ['fx', 'Effects'], ['music', 'Cafe music']].map(([id, label]) =>
     `<label class="line"><span>${label}</span><input type="range" min="0" max="100" value="${Math.round(snd.volume[id] * 100)}" data-volume="${id}"></label>`).join('') + back;
@@ -44,7 +48,8 @@ esc.addEventListener('click', event => {
   else if (act.startsWith('bind:')) { escPage('controls'); waitingFor = act.slice(5); escBox.querySelector(`[data-esc="${act}"]`).textContent = 'Press a key…'; }
   else escPage(act);
 });
-esc.addEventListener('input', event => { const id = event.target.dataset.volume; if (id) setVolume(id, event.target.value / 100); });
+esc.addEventListener('input', event => { const id = event.target.dataset.volume; if (id) setVolume(id, event.target.value / 100);
+  if ('blur' in event.target.dataset) { motionBlur = Number(event.target.value); try { localStorage.setItem('rr-blur', motionBlur); } catch (e) { /* not saved */ } } });
 
 // The old Home button becomes the Menu button (phones have no Escape key).
 const oldHome = document.querySelector('#home-back'), menuButton = oldHome.cloneNode(false); menuButton.textContent = '☰ Menu'; oldHome.replaceWith(menuButton);
