@@ -2,9 +2,10 @@
 const snd = { ctx: null, last: 0 };
 // Three engines, each in sounds/engine/<name>/. The number is that engine's idle rpm. Files: idle, 2000 ... 6000
 // (engine2 and engine3 put their name in front, such as engine2-idle.wav).
-const ENGINES = { engine1: 1039, engine2: 689, engine3: 767 };   // straight six, V8, flat four
+const ENGINES = { engine1: 1039, engine2: 689, engine3: 767, engine4: 979, engine5: 901 };   // straight six, V8, flat four, Italian V8, V10
+const OFF_THROTTLE = ['engine4', 'engine5'];   // these also have files for when you lift off: engine4-off2000 ... engine4-off6000
 // Which car gets which engine: change these to try them out.
-const CAR_ENGINE = { car: 'engine1', e46: 'engine1', pantera: 'engine2', whiplash: 'engine2', tank: 'engine2', roadster: 'engine3', car130: 'engine3' };
+const CAR_ENGINE = { car: 'engine1', e46: 'engine1', pantera: 'engine2', whiplash: 'engine4', tank: 'engine2', roadster: 'engine3', car130: 'engine5' };
 // Your own recordings, placed in the sounds folder. If a file is missing, the built-in sound is used.
 const SOUND_FILES = { horn: 'sounds/horn.mp3' };
 snd.volume = { master: 1, car: .8, fx: .8, music: .8 };
@@ -38,7 +39,7 @@ function soundStart() {
 // Loads an engine the first time a car needs it. null = still loading, false = files missing.
 function engineSet(name) {
   const sets = snd.sets ||= {}; if (name in sets) return sets[name];
-  sets[name] = null; const ctx = snd.ctx, idle = ENGINES[name], files = [['idle', idle], ...[2000, 3000, 4000, 5000, 6000].map(n => [n, n])];
+  sets[name] = null; const ctx = snd.ctx, idle = ENGINES[name], revs = [2000, 3000, 4000, 5000, 6000], files = [['idle', idle], ...revs.map(n => [n, n]), ...(OFF_THROTTLE.includes(name) ? revs.map(n => ['off' + n, n]) : [])];
   Promise.all(files.map(([file]) => fetch(`sounds/engine/${name}/${name === 'engine1' ? '' : name + '-'}${file}.wav`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
     .then(data => new Promise((ok, no) => ctx.decodeAudioData(data, ok, no))))).then(buffers => {
     const gain = ctx.createGain(), muffle = ctx.createBiquadFilter(); gain.gain.value = 0; muffle.type = 'lowpass'; muffle.connect(gain).connect(snd.car);
@@ -46,7 +47,7 @@ function engineSet(name) {
       const s = ctx.createBufferSource(), mix = ctx.createGain(); mix.gain.value = 0; s.buffer = buffer; s.loop = true;
       s.connect(mix).connect(muffle); s.start(); return { s, mix, rpm: files[i][1] };
     });
-    sets[name] = { layers, gain, muffle };
+    sets[name] = { layers, gain, muffle, lift: OFF_THROTTLE.includes(name) };
   }).catch(() => { sets[name] = false; console.warn('engine sound not found, using the built-in one:', name); });
   return null;
 }
@@ -91,18 +92,24 @@ function driveSound() {
   if (snd.real && snd.real !== set) fadeTo(snd.real.gain.gain, 0);   // you changed car
   snd.real = set || null;
   fadeTo(snd.engine.gain, set !== false ? 0 : (.07 + Math.min(1, share) * .09) * loud);
+  const boosting = Date.now() < (car.boostUntil || 0), airborne = car.y > 0, braking = !!keys.s && car.speed > 4 && !airborne;   // read keys only (see localInput)
+  // exhaust pops when you lift off at high revs
+  if (heard.gas && !gas && loud && rpm > 3200 && !boosting) for (let n = 0; n < 5; n++) blip(900 + Math.random() * 1600, .05 + Math.random() * .05, { noisy: true, volume: .15 + Math.random() * .25, delay: .08 + n * .09 + Math.random() * .07, bus: 'car' });
+  heard.gas = gas;
   if (snd.real) {
-    const { layers, gain, muffle } = snd.real;
-    let i = 0; while (i < layers.length - 2 && rpm > layers[i + 1].rpm) i++;
+    const { layers, gain, muffle, lift } = snd.real;   // layers: idle, five on-throttle, then five off-throttle if it has them
+    let i = 0; while (i < 4 && rpm > layers[i + 1].rpm) i++;
     const t = Math.max(0, Math.min(1, (rpm - layers[i].rpm) / (layers[i + 1].rpm - layers[i].rpm)));
     layers.forEach((l, k) => {
-      fadeTo(l.mix.gain, k === i ? Math.cos(t * Math.PI / 2) : k === i + 1 ? Math.sin(t * Math.PI / 2) : 0, .08);
+      const step = k < 6 ? k : k - 5;   // which revs this loop belongs to
+      let level = step === i ? Math.cos(t * Math.PI / 2) : step === i + 1 ? Math.sin(t * Math.PI / 2) : 0;
+      if (lift && step > 0 && (k < 6) !== !!gas) level = 0;   // on or off the throttle
+      fadeTo(l.mix.gain, level, .08);
       fadeTo(l.s.playbackRate, rpm / l.rpm * deep, .08);
     });
-    fadeTo(muffle.frequency, gas ? 6000 : 2200, .12);   // softer and duller off the throttle
+    fadeTo(muffle.frequency, lift ? 8000 : gas ? 6000 : 2200, .12);   // without its own off-throttle files, just duller
     fadeTo(gain.gain, (.22 + Math.min(1, share) * .14 + gas * .1) * loud, .1);
   }
-  const boosting = Date.now() < (car.boostUntil || 0), airborne = car.y > 0, braking = !!keys.s && car.speed > 4 && !airborne;   // read keys only (see localInput)
   fadeTo(snd.nitro.gain, boosting ? .1 : 0); fadeTo(snd.skid.gain, braking ? .07 : 0);
   if (airborne && !heard.airborne) blip(180, .3, { to: 520, volume: .18 });
   if (!airborne && heard.airborne) blip(300, .25, { noisy: true, volume: .5 });
