@@ -209,9 +209,12 @@ function cafeDrawMap(map, car) {
   c.translate(cx, cy); c.rotate(car.angle - Math.PI); c.scale(k, k); c.translate(-car.x, -car.z);
   c.drawImage(cafeTop, 0, 0, WORLD.width, WORLD.depth);
   if (cafeJob) { c.strokeStyle = '#ffb62e'; c.lineWidth = 10 / k; c.lineJoin = c.lineCap = 'round'; c.setLineDash([14 / k, 14 / k]); c.beginPath(); cafeRoute(car, cafeJob).forEach(p => c.lineTo(...p)); c.stroke(); c.setLineDash([]); }
-  const m = c.getTransform(), pin = (x, z, colour) => { const p = m.transformPoint({ x, y: z }); c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = colour; c.strokeStyle = '#10151f'; c.lineWidth = 3; c.beginPath(); c.arc(Math.max(14, Math.min(map.width - 14, p.x)), Math.max(14, Math.min(map.height - 14, p.y)), 11, 0, 7); c.fill(); c.stroke(); };
+  const m = c.getTransform(), keep = (p, r) => {   // hold a marker inside the map's edge; the phone map is a circle
+    if (map.width !== map.height) return [Math.max(r, Math.min(map.width - r, p.x)), Math.max(r, Math.min(map.height - r, p.y))];
+    const half = map.width / 2, dx = p.x - half, dy = p.y - half, f = Math.min(1, (half - r) / Math.hypot(dx, dy)); return [half + dx * f, half + dy * f];
+  }, pin = (x, z, colour) => { const p = m.transformPoint({ x, y: z }); c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = colour; c.strokeStyle = '#10151f'; c.lineWidth = 3; c.beginPath(); c.arc(...keep(p, 16), 11, 0, 7); c.fill(); c.stroke(); };
   if (typeof net !== 'undefined') for (const { data } of net.others.values()) pin(data.x, data.z, '#7ee8fa');
-  if (Math.hypot(car.x - CAFE_WINDOW.x, car.z - CAFE_WINDOW.z) < 70) { const p = m.transformPoint({ x: CAFE_WINDOW.x, y: CAFE_WINDOW.z }), px = Math.max(20, Math.min(map.width - 20, p.x)), py = Math.max(20, Math.min(map.height - 20, p.y));
+  if (Math.hypot(car.x - CAFE_WINDOW.x, car.z - CAFE_WINDOW.z) < 70) { const p = m.transformPoint({ x: CAFE_WINDOW.x, y: CAFE_WINDOW.z }), [px, py] = keep(p, 22);
     c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#fff3df'; c.strokeStyle = '#10151f'; c.lineWidth = 3; c.beginPath(); c.arc(px, py, 18, 0, 7); c.fill(); c.stroke(); c.fillStyle = '#6b4329'; c.fillRect(px - 9, py - 3, 15, 12); c.strokeStyle = '#6b4329'; c.beginPath(); c.arc(px + 7, py + 2, 4, -1.6, 1.6); c.stroke(); for (const d of [-5, 1]) { c.beginPath(); c.moveTo(px + d, py - 6); c.lineTo(px + d + 2, py - 12); c.stroke(); } }
   if (cafeJob) pin(cafeJob.x, cafeJob.z, '#ffd23f');
   c.setTransform(1, 0, 0, 1, cx, cy); c.fillStyle = '#4fd1ff'; c.strokeStyle = '#10151f'; c.beginPath(); c.moveTo(0, -18); c.lineTo(13, 13); c.lineTo(0, 6); c.lineTo(-13, 13); c.closePath(); c.fill(); c.stroke();
