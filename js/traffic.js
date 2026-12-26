@@ -64,6 +64,15 @@ function buildTraffic() {
   }
   scene.add(g);
 }
+// Two quick headlight flashes, in time with the two beeps of the horn.
+function flashLamps(bot) {
+  const t = performance.now() - (bot.flashAt ?? -1e9), on = t < 200 || (t > 280 && t < 480), at = bot.model.userData.at;
+  if (on && !bot.flash) {
+    const mat = new THREE.SpriteMaterial({ map: soft, color: '#fff6c8', transparent: true, depthWrite: false });
+    bot.flash = [-1, 1].map(side => { const s = new THREE.Sprite(mat); s.scale.set(2.2, 2.2, 1); bot.model.add(s); return { s, side }; });
+  }
+  for (const { s, side } of bot.flash || []) { s.visible = on; s.position.set(side * at.side, at.y, at.front + .4); }
+}
 function driveTraffic(dt) {
   const state_ = [signal('h'), signal('v')], n = nightNow();
   signalMats.forEach((set, axis) => set.forEach((mat, i) => mat.color.set(i === state_[axis] ? mat.userData.on : lampOff)));
@@ -90,10 +99,11 @@ function driveTraffic(dt) {
     // honk if you are what is holding it up (not a red light or another car)
     if (mine < 99 && mine <= room && bot.speed < 1.5 && !home.open) {
       bot.waited = (bot.waited || 0) + dt;
-      if (bot.waited > 1) { if (typeof botHorn === 'function') botHorn(Math.hypot(me.x - bot.x, me.z - bot.z)); bot.waited = -2 - Math.random() * 2; }   // again after 3 to 5 seconds
+      if (bot.waited > 1) { if (typeof botHorn === 'function') botHorn(Math.hypot(me.x - bot.x, me.z - bot.z)); bot.waited = -2 - Math.random() * 2; bot.flashAt = performance.now(); }   // again after 3 to 5 seconds
     } else bot.waited = 0;
     bot.model.position.set(bot.x, 0, bot.z); bot.model.rotation.y = angle;
     carLamps(bot.model, n, braking);
+    flashLamps(bot);
     if (bot.model.userData.wheels) glbCarAnimate(bot.model, bot.speed, dt);
     // bot cars are solid, unless you jump over them
     const dx = me.x - bot.x, dz = me.z - bot.z, gap = Math.hypot(dx, dz);
