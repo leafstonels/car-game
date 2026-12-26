@@ -5,13 +5,22 @@ const flameShape = (() => { const c = document.createElement('canvas'); c.width 
   g.fillStyle = fade; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
 flameShape.colorSpace = THREE.SRGBColorSpace;
 const flameMat = new THREE.SpriteMaterial({ map: flameShape, transparent: true, depthWrite: false });
+// Bloom: light that adds on top of the picture (a white-hot core and a wide halo), and a real flash on the car and road.
+const bloom = (color, opacity) => new THREE.SpriteMaterial({ map: soft, color, opacity, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+const coreMat = bloom('#fff3c4', 1), haloMat = bloom('#ff6a14', .6);
+const flameLight = new THREE.PointLight('#ff7a1e', 0, 11, 2); scene.add(flameLight);   // added once: changing the number of lights would stall the graphics
+let flameUntil = 0;
 function exhaustFlame(delayMs = 0) {
   setTimeout(() => {
     const model = carModels.p1, at = model?.userData.at; if (!at || !worldMode || home.open) return;
     const size = 1.1 + Math.random() * .7;
-    const flames = [-1, 1].map(side => { const s = new THREE.Sprite(flameMat); s.scale.set(size, size * .75, 1); s.position.set(side * at.side * .55, .6, at.rear - .55); return s; });
+    const flames = [-1, 1].flatMap(side => [[haloMat, 2.5], [flameMat, 1], [coreMat, .5]].map(([mat, scale]) => {
+      const s = new THREE.Sprite(mat); s.scale.set(size * scale, size * scale * .75, 1); s.position.set(side * at.side * .55, .6, at.rear - .55); return s;
+    }));
+    const sin = Math.sin(model.rotation.y), cos = Math.cos(model.rotation.y), z = at.rear - .9;
+    flameLight.position.set(model.position.x + sin * z, model.position.y + .8, model.position.z + cos * z); flameLight.intensity = 26; flameUntil = performance.now() + 120;
     const burst = new THREE.Group(); burst.add(...flames); model.add(burst);   // in a group: the game hides loose sprites on your car (your name tag)
-    setTimeout(() => model.remove(burst), 130);
+    setTimeout(() => { model.remove(burst); if (performance.now() >= flameUntil) flameLight.intensity = 0; }, 130);
   }, delayMs);
 }
 // Speed blur: the finished picture is smeared outwards from around your car, more the faster you go. Off on phones.
