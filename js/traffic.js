@@ -79,13 +79,19 @@ function driveTraffic(dt) {
     let p = bot.path.find(q => q.s + q.step > bot.s) || bot.path[0];
     const q = bot.path[(bot.path.indexOf(p) + 1) % bot.path.length], angle = Math.atan2(q.x - p.x, q.z - p.z);
     const k = (bot.s - p.s) / p.step; bot.x = p.x + (q.x - p.x) * k; bot.z = p.z + (q.z - p.z) * k;
+    let mine = 99;   // the room left by your own car
     for (const car of people) {   // brake for drivers in the way
       const dx = car.x - bot.x, dz = car.z - bot.z, front = dx * Math.sin(angle) + dz * Math.cos(angle), side = Math.abs(dx * Math.cos(angle) - dz * Math.sin(angle));
-      if (front > 0 && front < 14 && side < 3) room = Math.min(room, front - 6);
+      if (front > 0 && front < 14 && side < 3) { room = Math.min(room, front - 6); if (car === me) mine = front - 6; }
     }
     const target = Math.max(0, Math.min(8.5, room * 1.1)), braking = target < bot.speed - .5;
     bot.speed += Math.max(-18 * dt, Math.min(5 * dt, target - bot.speed));
     bot.s = (bot.s + bot.speed * dt) % total;
+    // honk if you are what is holding it up (not a red light or another car)
+    if (mine < 99 && mine <= room && bot.speed < 1.5 && !home.open) {
+      bot.waited = (bot.waited || 0) + dt;
+      if (bot.waited > 1) { if (typeof botHorn === 'function') botHorn(Math.hypot(me.x - bot.x, me.z - bot.z)); bot.waited = -2 - Math.random() * 2; }   // again after 3 to 5 seconds
+    } else bot.waited = 0;
     bot.model.position.set(bot.x, 0, bot.z); bot.model.rotation.y = angle;
     carLamps(bot.model, n, braking);
     if (bot.model.userData.wheels) glbCarAnimate(bot.model, bot.speed, dt);
