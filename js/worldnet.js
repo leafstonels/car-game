@@ -38,7 +38,7 @@ function netUpdate(uid, data) {
   const look = `${vehicle.id}|${colour}|${name}`; let other = net.others.get(uid);
   if (other?.look !== look) {
     netDrop(uid);
-    const model = makeVehicleModel(vehicle, 'p2', '', colour), tag = makeLabel(name, '#ffffff');
+    const model = makeVehicleModel(vehicle, 'p1', '', colour), tag = makeLabel(name, '#ffffff');
     tag.position.set(0, (VEHICLE_MODELS[vehicle.model] || VEHICLE_MODELS.car).labelHeight, 0); tag.scale.set(5.4, 1.52, 1); model.add(tag);
     model.position.set(netNum(data.x), netNum(data.y), netNum(data.z)); model.rotation.y = netNum(data.a); model.userData.netUid = uid; scene.add(model);
     other = { model, look }; net.others.set(uid, other);

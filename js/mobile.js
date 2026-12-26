@@ -15,7 +15,7 @@
     .touch .steer{width:clamp(70px,12vw,104px);height:66px;border-radius:14px;font-size:34px;line-height:1}
     .touch .brake{width:66px;height:68px;border-radius:14px}
     .touch .gas{width:66px;height:clamp(88px,29vh,116px);border-radius:14px}
-    .touch.fire{bottom:calc(var(--low) + 128px)}.touch.fire button{width:66px;height:66px;border-radius:50%}
+    .touch.fire{right:var(--edge-r);bottom:calc(var(--low) + 128px)}.touch.fire button{width:66px;height:66px;border-radius:50%}
     .world-mode .touch.fire{display:none}
     .touch.abil{bottom:calc(var(--low) + 128px);right:calc(var(--edge-r) + 80px);gap:10px}
     .world-mode .touch.abil{bottom:auto;top:calc(var(--top) + var(--map) + 10px);right:calc(12px + env(safe-area-inset-right));width:var(--map);justify-content:space-evenly}
@@ -58,8 +58,10 @@
     const world = ui.game.classList.contains('world-mode');
     for (const [button, id] of [[jump, 'wa-jump'], [boost, 'wa-boost']]) {
       const source = document.getElementById(id);
-      button.classList.toggle('none', world && source.classList.contains('hidden'));
-      button.style.setProperty('--f', (world && source.style.getPropertyValue('--f')) || '100%');
+      const ring = document.getElementById(id === 'wa-jump' ? 'jump-ring' : 'boost-ring');   // the arena's own cooldown rings
+      button.classList.toggle('none', (world ? source : ring).classList.contains('hidden'));
+      const charge = ring.style.getPropertyValue('--p');
+      button.style.setProperty('--f', (world ? source.style.getPropertyValue('--f') : charge && charge + '%') || '100%');
     }
   }, 100);
   // The menu button becomes a round pause button, and the small map a circle. Tapping the map opens the whole town.

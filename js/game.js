@@ -378,8 +378,18 @@ async function publicRoomsRequest() {
   if (!response.ok) throw new Error(`Firebase request failed (${response.status})`);
   return response.json();
 }
+// The colour of your car as you see it in town: your paint, or the factory colour.
+function matchColour() {
+  const vehicle = vehicleById(typeof matchVehicleId === 'function' ? matchVehicleId() : selectedCar().id);
+  return (typeof garagePaintFor === 'function' && garagePaintFor(vehicle.id)) || vehicle.paint.p1.body;
+}
+// The colour to draw a match car in. It comes over the network, so anything that is not a colour is ignored.
+function arenaColour(key, car) {
+  const sent = key === 'p1' ? roomMeta?.hostColour : roomMeta?.guestColour;
+  return /^#[0-9a-f]{6}$/i.test(sent) ? sent : vehicleOf(car).paint.p1.body;
+}
 function playerRecord(name) {
-  return { id: randomId('driver'), name, vehicle: typeof matchVehicleId === 'function' ? matchVehicleId() : selectedCar().id, joinedAt: Date.now(), lastSeenAt: Date.now() };
+  return { id: randomId('driver'), name, vehicle: typeof matchVehicleId === 'function' ? matchVehicleId() : selectedCar().id, colour: matchColour(), joinedAt: Date.now(), lastSeenAt: Date.now() };
 }
 // ============================================================================
 // 07 · ACCOUNTS, UNIQUE DRIVER NAMES AND THE LEADERBOARD
@@ -613,7 +623,9 @@ function makeLabel(text, color) {
   const labelCanvas = document.createElement('canvas'); labelCanvas.width = 256; labelCanvas.height = 72;
   const ctx = labelCanvas.getContext('2d'); ctx.clearRect(0, 0, 256, 72);
   ctx.fillStyle = '#10151f'; ctx.beginPath(); ctx.roundRect(4, 5, 248, 61, 18); ctx.fill();
-  ctx.fillStyle = color; ctx.font = '800 30px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 128, 36, 236);
+  const shade = new THREE.Color(color), hsl = shade.getHSL({}, THREE.SRGBColorSpace);
+  if (hsl.l < .55) shade.setHSL(hsl.h, hsl.s, .68, THREE.SRGBColorSpace);   // dark paint would not show on the dark tag
+  ctx.fillStyle = `#${shade.getHexString()}`; ctx.font = '800 30px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 128, 36, 236);
   const texture = new THREE.CanvasTexture(labelCanvas); const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true })); sprite.scale.set(3.8, 1.07, 1); return sprite;
 }
 // ============================================================================
@@ -708,12 +720,19 @@ function makeVehicleModel(vehicle, side, label, bodyColour) {
   return group;
 }
 const carModels = {};
+const projectileMaterials = {
+  p1: new THREE.MeshStandardMaterial({ color: '#b9f0ff', emissive: '#2482a6', emissiveIntensity: 1.2 }),
+  p2: new THREE.MeshStandardMaterial({ color: '#ffd1d1', emissive: '#bd3737', emissiveIntensity: 1.2 }),
+};
 function ensureCarModel(key, car) {
-  const paintKey = worldMode && key === 'p1' && typeof garagePaintFor === 'function' ? garagePaintFor(car.vehicle) : ''; // dealership.js: the owner's chosen colour
-  if (carModels[key]?.userData.vehicle === car.vehicle && (carModels[key].userData.paintKey || '') === paintKey) return;
+  // in town: the owner's chosen paint (dealership.js). In a match: the colour each driver brought.
+  const arena = !worldMode, paintKey = arena ? arenaColour(key, car) : key === 'p1' && typeof garagePaintFor === 'function' ? garagePaintFor(car.vehicle) : '';
+  if (arena) paintMatchHud(key, paintKey);   // every frame: a new arena brings new start pads
+  const now = carModels[key]?.userData;
+  if (now && now.vehicle === car.vehicle && now.arena === arena && (now.paintKey || '') === paintKey) return;
   if (carModels[key]) scene.remove(carModels[key]);
-  carModels[key] = makeVehicleModel(vehicleOf(car), key, key.toUpperCase(), paintKey);
-  carModels[key].userData.vehicle = car.vehicle; carModels[key].userData.paintKey = paintKey;
+  carModels[key] = makeVehicleModel(vehicleOf(car), 'p1', key.toUpperCase(), paintKey);
+  Object.assign(carModels[key].userData, { vehicle: car.vehicle, paintKey, arena });
   scene.add(carModels[key]);
 }
 ensureCarModel('p1', state.cars.p1); ensureCarModel('p2', state.cars.p2);
@@ -818,7 +837,7 @@ async function hostRoom(options = {}) {
   const arenaId = arenaById(options.arena).id, bet = typeof garage !== 'undefined' && garage ? arenaCleanBet(options.bet) : 0;
   if (bet && !canAffordBet(bet)) { setMenuStatus(`You need ${betMoney(bet)} to host this bet.`); return; }
   const name = await ensureDriver(ui.menuStatus); if (!name) return;
-  role = 'host'; room = randomRoom(); roomMeta = { hostName: name, hostVehicle: typeof matchVehicleId === 'function' ? matchVehicleId() : selectedCar().id, guestName: '', guestVehicle: '', public: options.public !== false, arena: arenaId, bet, status: 'waiting', createdAt: Date.now(), hostSeenAt: Date.now() }; state = createRoundState('waiting'); applyArena(arenaId);
+  role = 'host'; room = randomRoom(); roomMeta = { hostName: name, hostVehicle: typeof matchVehicleId === 'function' ? matchVehicleId() : selectedCar().id, guestName: '', guestVehicle: '', hostColour: matchColour(), guestColour: '', public: options.public !== false, arena: arenaId, bet, status: 'waiting', createdAt: Date.now(), hostSeenAt: Date.now() }; state = createRoundState('waiting'); applyArena(arenaId);
   remoteInput = blankInput(); remoteTrack.reset(); lastP2ShotSeq = 0; lastP2HitSeq = 0; p2LastShotAt = 0;
   setMenuStatus('Creating your public room…');
   const record = { meta: roomMeta, players: { p1: playerRecord(name) }, inputs: { p1: blankInput(), p2: blankInput() }, state: packState() };
@@ -841,8 +860,8 @@ async function joinRoom() {
     if (bet && !canAffordBet(bet)) throw new RoomRefused(`This room has a ${betMoney(bet)} bet. You need that much to join.`);
     applyArena(existing.meta.arena);   // the guest plays in the arena the host chose
     await Promise.all([roomRequest('players/p2', 'PUT', playerRecord(name)), roomRequest('inputs/p2', 'PUT', blankInput())]);
-    await roomRequest('meta', 'PATCH', { guestName: name, guestSeenAt: Date.now() });
-    state = existing.state ? normalizeState(existing.state) : createRoundState('waiting'); roomMeta = { ...existing.meta, guestName: name }; showGame(); updateHud(); ui.connection.textContent = 'JOINED — WAITING FOR HOST'; startGuestPolling();
+    await roomRequest('meta', 'PATCH', { guestName: name, guestColour: matchColour(), guestSeenAt: Date.now() });
+    state = existing.state ? normalizeState(existing.state) : createRoundState('waiting'); roomMeta = { ...existing.meta, guestName: name, guestColour: matchColour() }; showGame(); updateHud(); ui.connection.textContent = 'JOINED — WAITING FOR HOST'; startGuestPolling();
   } catch (error) { setJoinStatus(error instanceof RoomRefused ? error.message : 'That room is unavailable. Refresh the list or check the room code.'); role = null; }
 }
 class RoomRefused extends Error {} // a room that exists but this player may not join (for example a bet they cannot afford)
@@ -898,7 +917,7 @@ async function hostPoll() {
     if (currentTime - lastPresencePoll > 600) {
       lastPresencePoll = currentTime;
       const [meta, guest] = await Promise.all([roomRequest('meta'), roomRequest('players/p2')]);
-      roomMeta = { ...roomMeta, ...(meta || {}), guestName: meta?.guestName || roomMeta?.guestName || '', guestVehicle: guest?.vehicle || roomMeta?.guestVehicle || '', guestSeenAt: guest?.lastSeenAt || roomMeta?.guestSeenAt || 0, guestLeft: !!guest?.leftAt };
+      roomMeta = { ...roomMeta, ...(meta || {}), guestName: meta?.guestName || roomMeta?.guestName || '', guestVehicle: guest?.vehicle || roomMeta?.guestVehicle || '', guestColour: meta?.guestColour || guest?.colour || '', guestSeenAt: guest?.lastSeenAt || roomMeta?.guestSeenAt || 0, guestLeft: !!guest?.leftAt };
       if (roomMeta.guestName && state.match.status === 'waiting') startCountdown();
     }
     const lastGuestSeen = roomMeta?.guestSeenAt || 0;
@@ -1302,10 +1321,6 @@ function visibleProjectiles() {
   return list.concat(guestShots);
 }
 const projectileGeometry = new THREE.SphereGeometry(.34, 12, 12);
-const projectileMaterials = {
-  p1: new THREE.MeshStandardMaterial({ color: '#b9f0ff', emissive: '#2482a6', emissiveIntensity: 1.2 }),
-  p2: new THREE.MeshStandardMaterial({ color: '#ffd1d1', emissive: '#bd3737', emissiveIntensity: 1.2 }),
-};
 function syncProjectileModels(dt) {
   const visible = new Set(), blend = 1 - Math.exp(-dt * 22);
   for (const projectile of visibleProjectiles()) {
@@ -1328,6 +1343,12 @@ function followLocalCar(dt) {
   cameraTarget.set(viewed.x + forwardX * 7, 1.25 + (viewed.y || 0) * .6, viewed.z + forwardZ * 7); camera.lookAt(cameraTarget);
   const fov = camera.fov + (64 + pace * 17 - camera.fov) * Math.min(1, dt * 3);
   if (Math.abs(fov - camera.fov) > .01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+}
+// Health bar, dot, shells and start ring in the same colour as the car.
+function paintMatchHud(key, colour) {
+  for (const part of document.querySelectorAll(`.${key}-dot, #${key}-health`)) part.style.background = colour;
+  scene.getObjectByName(`pad-${key}`)?.material.color.set(colour);
+  projectileMaterials[key].color.set(colour); projectileMaterials[key].emissive?.set(colour);
 }
 function healthPercent(car) { return Math.round(clamp(car.health / (car.maxHealth || vehicleOf(car).maxHealth), 0, 1) * 100); }
 function healthColor(value) { return value > 55 ? '' : value > 25 ? '#ffd64c' : '#fa5959'; }
@@ -1388,7 +1409,7 @@ function updateHud() {
   const labels = { waiting: 'WAITING FOR RIVAL', countdown: 'COUNTDOWN', match: 'LIVE MATCH', finished: 'MATCH COMPLETE' };
   setText(ui.matchStatus, labels[state.match.status] || 'CONNECTING');
   if (state.match.status === 'match' && performance.now() - lastNetworkError > 3000) {
-    setConnection(`LIVE — HOLD RMB TO FIRE${netMs ? ` · NET ${Math.round(netMs / 5) * 5} MS` : ''}`);
+    setConnection(`LIVE — ${matchMedia('(pointer: coarse)').matches ? 'HOLD FIRE TO SHOOT' : 'HOLD RMB TO FIRE'}${netMs ? ` · NET ${Math.round(netMs / 5) * 5} MS` : ''}`);
   }
   betTick(); setText(ui.bet, betBadgeText());
   updateCountdown(); updateCooldown(); updateResult(); updateGameNotice(); checkMatchResult();

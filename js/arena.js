@@ -84,10 +84,10 @@ function arenaTexture(width, height, draw, repeatX = 1, repeatY = 1) {
   if (repeatX !== 1 || repeatY !== 1) { texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(repeatX, repeatY); }
   return texture;
 }
-function arenaPads(group) { // the two start pads, blue for the host and red for the guest
+function arenaPads(group) { // the two start pads; their rings take each driver's car colour (game.js)
   for (const z of [-15, 15]) {
     const pad = arenaMesh(group, new THREE.CircleGeometry(3.4, 32), '#202a32', 0, .08, z); pad.rotation.x = -Math.PI / 2;
-    const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 33 }, (_, i) => new THREE.Vector3(Math.cos(i / 32 * Math.PI * 2) * 3.35, .11, z + Math.sin(i / 32 * Math.PI * 2) * 3.35))), new THREE.LineBasicMaterial({ color: z < 0 ? '#38a6d8' : '#fa5959' })); group.add(ring);
+    const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 33 }, (_, i) => new THREE.Vector3(Math.cos(i / 32 * Math.PI * 2) * 3.35, .11, z + Math.sin(i / 32 * Math.PI * 2) * 3.35))), new THREE.LineBasicMaterial({ color: z < 0 ? '#38a6d8' : '#fa5959' })); ring.name = z < 0 ? 'pad-p1' : 'pad-p2'; group.add(ring);
   }
 }
 function arenaBarriers(group, colour) { // the four low walls round the floor; returns them so a builder can dress them
