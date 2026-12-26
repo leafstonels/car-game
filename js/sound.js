@@ -81,10 +81,12 @@ const TUNE = [262, 330, 392, 330, 220, 262, 330, 262, 175, 220, 262, 220, 196, 2
 let tuneAt = 0, tuneStep = 0, heard = {};
 function driveSound() {
   const ctx = snd.ctx, car = state?.cars?.p1; if (!ctx || ctx.state !== 'running' || !car) return;
-  snd.last = performance.now();
+  const since = Math.min(.1, (performance.now() - snd.last) / 1000); snd.last = performance.now();
   const spec = vehicleById(car.vehicle) || vehicleById('car'), speed = Math.abs(car.speed || 0), share = Math.min(1.3, speed / spec.topSpeed);
-  // revs rise smoothly with speed: idle when stopped, 4000 at top speed, up to 6000 while boosting
-  const rpm = share <= 1 ? 1000 + share * 3000 : Math.min(6000, 4000 + (share - 1) / .6 * 2000);
+  // Revs rise smoothly with speed. Once you hold top speed they ease down to a calm cruising note.
+  const holding = share > .92 && share < 1.05 && !!keys.w;
+  snd.cruise = (snd.cruise || 0) + ((holding ? 1 : 0) - (snd.cruise || 0)) * Math.min(1, since * 1.5);
+  const cruise = snd.cruise, pull = share <= 1 ? 1000 + share * 3200 : Math.min(6000, 4200 + (share - 1) / .6 * 1800), rpm = pull + (2600 - pull) * cruise;
   const deep = car.vehicle.startsWith('tank') ? .7 : 1, gas = keys.w ? 1 : 0, loud = home.open ? 0 : 1;
   for (const { o, ratio } of snd.pipes) fadeTo(o.frequency, (30 + rpm / 50) * deep * ratio);
   fadeTo(snd.tone.frequency, 300 + share * 900);
@@ -94,7 +96,11 @@ function driveSound() {
   fadeTo(snd.engine.gain, set !== false ? 0 : (.07 + Math.min(1, share) * .09) * loud);
   const boosting = Date.now() < (car.boostUntil || 0), airborne = car.y > 0, braking = !!keys.s && car.speed > 4 && !airborne;   // read keys only (see localInput)
   // exhaust pops when you lift off at high revs
-  if (heard.gas && !gas && loud && rpm > 3200 && !boosting) for (let n = 0; n < 5; n++) blip(900 + Math.random() * 1600, .05 + Math.random() * .05, { noisy: true, volume: .15 + Math.random() * .25, delay: .08 + n * .09 + Math.random() * .07, bus: 'car' });
+  if (heard.gas && !gas && loud && share > .6 && !boosting) for (let n = 0; n < 5; n++) {
+    const delay = .08 + n * .09 + Math.random() * .07;
+    blip(900 + Math.random() * 1600, .05 + Math.random() * .05, { noisy: true, volume: .15 + Math.random() * .25, delay, bus: 'car' });
+    if (typeof exhaustFlame === 'function') exhaustFlame(delay * 1000);
+  }
   heard.gas = gas;
   if (snd.real) {
     const { layers, gain, muffle, lift } = snd.real;   // layers: idle, five on-throttle, then five off-throttle if it has them
@@ -107,8 +113,8 @@ function driveSound() {
       fadeTo(l.mix.gain, level, .08);
       fadeTo(l.s.playbackRate, rpm / l.rpm * deep, .08);
     });
-    fadeTo(muffle.frequency, lift ? 8000 : gas ? 6000 : 2200, .12);   // without its own off-throttle files, just duller
-    fadeTo(gain.gain, (.22 + Math.min(1, share) * .14 + gas * .1) * loud, .1);
+    const open = lift ? 8000 : gas ? 6000 : 2200; fadeTo(muffle.frequency, open + (2600 - open) * cruise, .12);   // without its own off-throttle files, just duller
+    fadeTo(gain.gain, (.22 + Math.min(1, share) * .14 + gas * .1) * (1 - .3 * cruise) * loud, .1);
   }
   fadeTo(snd.nitro.gain, boosting ? .1 : 0); fadeTo(snd.skid.gain, braking ? .07 : 0);
   if (airborne && !heard.airborne) blip(180, .3, { to: 520, volume: .18 });
