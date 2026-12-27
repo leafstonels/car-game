@@ -110,6 +110,7 @@
       patches.push({ near, far });
     }
     greenery();
+    layMarkings();
     // road and pavement grain
     worldGroup.traverse(o => { if (o.isMesh && o.geometry.type === 'PlaneGeometry' && o.geometry.parameters.width > 200 && o.material.map) {
       const { width, height: depth } = o.geometry.parameters, fine = bumps.clone(), shine = rough.clone(); fine.repeat.set(width / 7, depth / 7); shine.repeat.set(width / 23, depth / 23);
@@ -128,6 +129,11 @@
       const colour = o.material.color?.getHexString(), type = o.geometry.type;
       if (colour === '6fae52' && type === 'BoxGeometry') lawns.push(o);
       else if (LEAF_GREENS.includes(colour) && ((type === 'CylinderGeometry' && p.radiusBottom >= .5) || type === 'IcosahedronGeometry' || (type === 'BoxGeometry' && p.height <= 1.5))) bushes.push(o); });
+    const old = [];
+    worldGroup.traverse(o => { const p = o.geometry?.parameters; if (!o.isMesh || !p || o.geometry.type !== 'CylinderGeometry') return;
+      if (p.radiusTop === .28 && p.height === .2) { const at = o.getWorldPosition(new THREE.Vector3()); meadow.push({ x: at.x, y: .3, z: at.z }); old.push(o); }
+      else if (p.radiusTop === .06 && p.height === .7) old.push(o); });
+    for (const o of old) o.removeFromParent();
     // grass: blades drawn at the same size everywhere, however long the bed is
     for (const lawn of lawns) {
       const geo = lawn.geometry.clone(), p = geo.attributes.position, v = new THREE.Vector3(), uv = [];
@@ -169,6 +175,38 @@
       for (let i = 0; i < d.length; i += 4) if (d[i + 1] > d[i] + 35 && d[i + 1] > d[i + 2] + 60) { const n = i / 4, patch = noise(n % canvas.width, n / canvas.width | 0, 64) - .5, k = .8 + rnd() * .35 + patch * .35; d[i] *= k + patch * .45; d[i + 1] *= k; d[i + 2] *= k - patch * .2; }
       ctx.putImageData(img, 0, 0); o.material.map.needsUpdate = true; } });
     grass(lawns);
+    wildflowers();
+  }
+
+  // ---- wildflowers: curved stems of mixed height carrying daisies, cups, flower spikes and buds
+  const meadow = [];   // where clusters grow
+  function flowerShape(kind) {
+    const position = [], color = [], normal = [];
+    const tri = (colour, ...points) => { const c = new THREE.Color(colour); for (const p of points) { position.push(...p); color.push(c.r, c.g, c.b); normal.push(0, 1, 0); } };
+    const petal = ([x, y, z], a, out, up, wide, colour) => { out *= 1.45; wide *= 1.45; const dx = Math.cos(a), dz = Math.sin(a), mid = [x + dx * out * .55, y + up * .55, z + dz * out * .55], tip = [x + dx * out, y + up, z + dz * out];
+      const left = [mid[0] - dz * wide, mid[1], mid[2] + dx * wide], right = [mid[0] + dz * wide, mid[1], mid[2] - dx * wide]; tri(colour, [x, y, z], left, tip); tri(colour, [x, y, z], tip, right); };
+    const palette = [['#efe8d2', '#d99aa5', '#f2b134'], ['#9d8fc4', '#efe8d2', '#d9533f'], ['#d99aa5', '#8fa6c9', '#f2b134']][kind];
+    for (let i = 0; i < 9; i++) {
+      const a = rnd() * 6.3, x = (rnd() - .5) * .6, z = (rnd() - .5) * .6, h = .28 + rnd() * .45, bend = .06 + rnd() * .12, at = t => [x + Math.cos(a) * bend * t * t, h * t, z + Math.sin(a) * bend * t * t];
+      for (let k = 0; k < 3; k++) { const p = at(k / 3), q = at((k + 1) / 3), w = .012; tri('#4f7d3a', [p[0] - w, p[1], p[2]], [p[0] + w, p[1], p[2]], [q[0] + w, q[1], q[2]]); tri('#4f7d3a', [p[0] - w, p[1], p[2]], [q[0] + w, q[1], q[2]], [q[0] - w, q[1], q[2]]); }
+      petal(at(.3), a + 2, .14, .07, .03, '#5d8f42');
+      const top = at(1), colour = palette[i % 3], style = i % 4;
+      if (style === 0) { for (let k = 0; k < 8; k++) petal(top, k * .785, .11, .015, .022, colour); for (let k = 0; k < 4; k++) petal([top[0], top[1] + .012, top[2]], k * 1.57, .035, .01, .022, '#e8a823'); }
+      else if (style === 1) for (let k = 0; k < 5; k++) petal(top, k * 1.257, .06, .1, .04, colour);
+      else if (style === 2) for (let k = 0; k < 9; k++) petal(at(.65 + k * .042), k * 2.4, .05, .025, .022, colour);
+      else for (let k = 0; k < 3; k++) petal(top, k * 2.1, .012, .08, .028, colour);   // a bud
+    }
+    const geo = new THREE.BufferGeometry(); for (const [name, list] of Object.entries({ position, color, normal })) geo.setAttribute(name, new THREE.Float32BufferAttribute(list, 3)); return geo;
+  }
+  function wildflowers() {
+    const shapes = [0, 1, 2].map(flowerShape), areas = new Map(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    for (const spot of meadow) { const key = `${spot.x / 24 | 0},${spot.z / 24 | 0},${rnd() * 3 | 0}`; if (!areas.has(key)) areas.set(key, []); areas.get(key).push(spot); }
+    const flat = new THREE.PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2);
+    for (const [key, list] of areas) {
+      const mesh = new THREE.InstancedMesh(shapes[Number(key.split(',')[2])], blade, list.length), shadow = new THREE.InstancedMesh(flat, contact, list.length);
+      list.forEach(({ x, y, z }, i) => { const size = 1.3 + rnd() * .5; mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, rnd() * 6.3), new THREE.Vector3(size, size, size))); shadow.setMatrixAt(i, m.makeTranslation(x, y + .012, z)); });
+      mesh.computeBoundingSphere(); shadow.computeBoundingSphere(); worldGroup.add(shadow, mesh); tufts.push({ mesh, all: list.length });
+    }
   }
   // a columnar shrub, one unit tall: upright branches carrying staggered tiers of pointed leaves, dark inside, bright at the tips
   function bushShape(kind) {
@@ -223,6 +261,7 @@
       if (covered(x, y, z)) return;
       const patch = noise(x + 500, z + 500, 8); if (rnd() > .25 + patch * 1.1) return;   // thicker in some places
       const key = `${x / 24 | 0},${z / 24 | 0}`; if (!cells.has(key)) cells.set(key, []); cells.get(key).push({ x, y, z, patch });
+      if (noise(x + 900, z + 300, 16) > .56 && rnd() < .07) meadow.push({ x, y, z });
     };
     for (const lawn of lawns) { const b = new THREE.Box3().setFromObject(lawn); for (let x = b.min.x + .35; x < b.max.x - .25; x += .55) for (let z = b.min.z + .35; z < b.max.z - .25; z += .55) sow(x + rnd() * .2, b.max.y, z + rnd() * .2); }
     // lawns painted straight onto the ground: look up the painting to find them
@@ -243,6 +282,56 @@
       });
       mesh.receiveShadow = true; mesh.computeBoundingSphere(); worldGroup.add(mesh); tufts.push({ mesh, all: list.length });
     }
+  }
+
+  // ---- road and parking markings: taken off the blurry ground painting and laid down as crisp matte paint
+  const marks = [];   // [ax, az, bx, bz, width, colour] in world units
+  const plainPaint = paintWorldGround;
+  paintWorldGround = (canvas, world = WORLD, ppu = world.texturePixelsPerUnit) => {
+    const ctx = canvas.getContext('2d'), real = {}, path = []; let pen = null;
+    const paint = style => /^#f4f4f0$|^rgba\(244, ?244, ?240/.test(style) ? '#ffffff' : style === '#f2c230' ? '#ffc61a' : null;
+    const spot = (x, y) => { const p = ctx.getTransform().transformPoint({ x, y }); return [p.x / ppu - world.margin, p.y / ppu - world.margin]; };
+    const mark = (a, b, width, colour) => marks.push([...a, ...b, width < .5 ? .26 : width, colour]);
+    const hook = (name, run) => { real[name] = ctx[name]; ctx[name] = (...args) => run(...args); };
+    hook('beginPath', () => { path.length = 0; real.beginPath.call(ctx); });
+    hook('moveTo', (x, y) => { pen = spot(x, y); real.moveTo.call(ctx, x, y); });
+    hook('lineTo', (x, y) => { const next = spot(x, y); if (pen) path.push([pen, next]); pen = next; real.lineTo.call(ctx, x, y); });
+    hook('stroke', (...args) => {
+      const colour = paint(ctx.strokeStyle); if (!colour || args.length) return real.stroke.apply(ctx, args);
+      const dash = ctx.getLineDash().map(n => n / ppu), width = ctx.lineWidth / ppu;
+      for (const [a, b] of path) {
+        if (!dash.length) { mark(a, b, width, colour); continue; }
+        const length = Math.hypot(b[0] - a[0], b[1] - a[1]), at = d => [a[0] + (b[0] - a[0]) * d / length, a[1] + (b[1] - a[1]) * d / length];
+        for (let d = 0; d < length; d += dash[0] + dash[1]) mark(at(d), at(Math.min(length, d + dash[0])), width, colour);
+      }
+    });
+    hook('strokeRect', (x, y, w, h) => { const colour = paint(ctx.strokeStyle); if (!colour) return real.strokeRect.call(ctx, x, y, w, h);
+      const c = [spot(x, y), spot(x + w, y), spot(x + w, y + h), spot(x, y + h)]; c.forEach((a, i) => mark(a, c[(i + 1) % 4], ctx.lineWidth / ppu, colour)); });
+    hook('fillRect', (x, y, w, h) => { const colour = paint(ctx.fillStyle); if (!colour) return real.fillRect.call(ctx, x, y, w, h);
+      if (w > h) mark(spot(x, y + h / 2), spot(x + w, y + h / 2), h / ppu, colour); else mark(spot(x + w / 2, y), spot(x + w / 2, y + h), w / ppu, colour); });
+    marks.length = 0;
+    try { return plainPaint(canvas, world, ppu); } finally { for (const name in real) delete ctx[name]; }
+  };
+  function layMarkings() {
+    const position = [], color = [], normal = [], local = [], halves = [];
+    for (const [ax, az, bx, bz, width, hex] of marks) {
+      const length = Math.hypot(bx - ax, bz - az); if (length < .05) continue;
+      const dx = (bx - ax) / length, dz = (bz - az) / length, hl = length / 2, hw = width / 2, L = hl + .25, W = hw + .25, c = new THREE.Color(hex);
+      for (const [u, v] of [[-L, -W], [L, W], [L, -W], [-L, -W], [-L, W], [L, W]]) {
+        position.push((ax + bx) / 2 + dx * u - dz * v, .025, (az + bz) / 2 + dz * u + dx * v); color.push(c.r, c.g, c.b); normal.push(0, 1, 0); local.push(u, v); halves.push(hl, hw);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    for (const [name, list, n] of [['position', position, 3], ['color', color, 3], ['normal', normal, 3], ['local', local, 2], ['halves', halves, 2]]) geo.setAttribute(name, new THREE.Float32BufferAttribute(list, n));
+    const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: 0, emissive: '#ffffff', emissiveIntensity: .04, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    paint.onBeforeCompile = shader => {
+      shader.vertexShader = 'attribute vec2 local; attribute vec2 halves; varying vec2 vLocal; varying vec2 vHalves;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocal = local; vHalves = halves;');
+      // each pixel is as solid as the share of it the stripe covers: hard edges near, no flicker far away
+      shader.fragmentShader = 'varying vec2 vLocal; varying vec2 vHalves;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 px = max(fwidth(vLocal), vec2(0.0001)), cover = clamp((min(vLocal + px * 0.5, vHalves) - max(vLocal - px * 0.5, -vHalves)) / px, 0.0, 1.0);
+        diffuseColor.a *= cover.x * cover.y;`);
+    };
+    const mesh = new THREE.Mesh(geo, paint); mesh.receiveShadow = true; worldGroup.add(mesh);
   }
 
   // ---- image-based lighting: cars and surfaces reflect a sky
