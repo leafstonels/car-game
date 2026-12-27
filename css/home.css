@@ -1,0 +1,72 @@
+/* ROAD RUMBLE — home screen. One layout; the two themes differ only in the tokens below. */
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,800&family=Space+Mono:wght@400;700&display=swap');
+html { --bg:#FAF7F0; --card:#fff; --ink:#111; --sky:#C8ECFF; --blush:#FFD6D6; --on-pastel:#111;
+  --display:'Barlow Condensed','Arial Narrow',sans-serif; --label:'Space Mono',ui-monospace,monospace; --edge:24px; }
+html[data-look="dark"] { --bg:#191B20; --card:#262930; --ink:#FAF7F0; }
+
+#home { position:absolute; inset:0; z-index:4; display:grid; grid-template:"top top" 48px "title title" auto "stage stage" minmax(0,1fr) "play play" auto "nav nav" auto / 1fr 1fr; gap:16px; padding:var(--edge); box-sizing:border-box; color:var(--ink); font-family:var(--label); pointer-events:none; transition:opacity .45s; }
+#home.gone { opacity:0; visibility:hidden; }
+#home header { grid-area:title; padding:8px 0; }
+#home .eyebrow { margin:0 0 4px; color:var(--ink); font:700 .72rem var(--label); letter-spacing:.12em; }
+#home h1 { margin:0; font:italic 800 clamp(2.8rem,7vmin,4.5rem)/.9 var(--display); }
+#home-stage { grid-area:stage; border:2px solid var(--ink); border-radius:12px; box-shadow:5px 5px 0 var(--ink); }
+#home .play { grid-area:play; display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+#home nav { grid-area:nav; display:flex; flex-wrap:wrap; gap:8px 16px; }
+
+#home button, #home-pop button, #home-back, html[data-look] #esc button { border:2px solid var(--ink); border-radius:8px; background:var(--card); color:var(--ink); box-shadow:2px 2px 0 var(--ink); font:700 .8rem var(--label); text-transform:uppercase; cursor:pointer; pointer-events:auto; transition:transform .12s,box-shadow .12s; }
+#home nav button { min-height:40px; padding:8px 24px; }
+#home .play button { min-height:80px; padding:12px 16px; color:var(--on-pastel); background:var(--sky); box-shadow:5px 5px 0 var(--ink); font:italic 800 clamp(1.6rem,4vmin,2.2rem)/1 var(--display); }
+#home .play button + button { background:var(--blush); }
+#home .play small { display:block; margin-top:8px; font:700 .68rem var(--label); letter-spacing:.06em; }
+#home button:hover, #home-pop button:not(:disabled):hover, html[data-look] #esc button:hover { transform:translateY(-2px); box-shadow:3px 4px 0 var(--ink); }
+#home .play button:hover { box-shadow:6px 7px 0 var(--ink); }
+#home button:active, #home .play button:active, #home-pop button:not(:disabled):active, html[data-look] #esc button:active { transform:translate(2px,2px); box-shadow:0 0 0 var(--ink); }
+#home button:focus-visible, #home-pop button:focus-visible, html[data-look] #esc button:focus-visible, html .game-panel.home-open .world-driver:focus-visible { outline:3px solid var(--ink); outline-offset:4px; }
+
+/* the 3D scene sits inside the frame (home.js places the canvas) */
+.game-panel.world-mode.home-open .canvas-wrap { background:var(--bg); }
+.game-panel.home-open .canvas-wrap canvas { border-radius:12px; }
+html .game-panel.home-open .world-driver, html .game-panel.home-open .world-money { top:var(--edge); height:48px; box-sizing:border-box; border:2px solid var(--ink); border-radius:8px; background:var(--card); color:var(--ink); box-shadow:2px 2px 0 var(--ink); font-family:var(--label); }
+html .game-panel.home-open .world-driver { left:var(--edge); right:auto; padding:4px 16px 4px 4px; }
+html .game-panel.home-open .world-driver-photo { width:36px; height:36px; border-color:var(--ink); }
+html .game-panel.home-open .world-money { left:auto; right:var(--edge); align-items:center; padding:0 16px; }
+html .game-panel.home-open .world-money strong { font-size:1.2rem; font-style:normal; }
+
+#home-pop { position:fixed; inset:0; z-index:55; display:flex; align-items:center; justify-content:center; padding:16px; background:#111a; color:var(--ink); font-family:var(--label); }
+#home-pop[hidden] { display:none; }
+#home-pop section, html[data-look] #esc section { width:min(560px,100%); max-height:88vh; overflow:auto; padding:24px; background:var(--card); color:var(--ink); border:2px solid var(--ink); border-radius:12px; box-shadow:5px 5px 0 var(--ink); }
+html[data-look] #esc section { width:min(92vw,420px); font-family:var(--label); }
+#home-pop h2, html[data-look] #esc h2 { margin:0 0 16px; font:italic 800 2rem var(--display); text-transform:uppercase; }
+#home-pop p, #home-pop li { line-height:1.6; font:400 .85rem/1.6 Arial,sans-serif; } #home-pop a { color:inherit; }
+#home-pop button { padding:8px 16px; } #home-pop button.go { background:var(--sky); color:var(--on-pastel); } #home-pop button:disabled { opacity:.45; cursor:default; }
+#home-pop .room { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:8px 0; border-bottom:2px solid var(--ink); }
+#home-pop .row { display:flex; flex-wrap:wrap; gap:16px; margin-top:16px; }
+
+#home-back { position:absolute; top:16px; left:50%; transform:translateX(-50%); z-index:3; padding:8px 16px; }
+.game-panel:not(.world-mode) #home-back, .home-open #home-back { display:none; }
+.speed-hud, .world-abilities, .world-hint, .touch { transition:opacity .6s; }
+.home-open .speed-hud, .home-open .world-abilities, .home-open .world-hint, .home-open .touch, .home-open .cf-map, .home-open .cf-job { opacity:0; pointer-events:none; visibility:hidden; }
+
+@media (max-width:599px) { html { --edge:16px; } #home .play { grid-template-columns:1fr; gap:12px; } #home .play button { min-height:64px; } #home nav button { flex:1; padding:8px; } }
+/* phones held sideways: title joins the top bar, actions and utilities share one row */
+@media (max-height:500px) {
+  html { --edge:12px; }
+  #home { grid-template:"title" 48px "stage" minmax(0,1fr) "play" auto "nav" auto / 1fr; gap:10px; }
+  #home header { padding:0; text-align:center; align-self:center; } #home .eyebrow { display:none; } #home h1 { font-size:2.4rem; }
+  #home .play button { min-height:48px; font-size:1.4rem; } #home .play small { display:inline; margin-left:8px; font-size:.6rem; }
+  #home nav { justify-content:center; } #home nav button { min-height:32px; padding:4px 24px; }
+}
+@media (prefers-reduced-motion:reduce) { #home, #home button, #home-pop button, html[data-look] #esc button { transition:none; } #home button:hover, #home-pop button:hover, html[data-look] #esc button:hover { transform:none; } }
+
+
+/* the garage in light mode */
+html[data-look="light"] .dealership.as-garage{background:var(--paper);color:var(--ink);font-family:Arial,Helvetica,sans-serif}
+html[data-look="light"] .as-garage .dl-bottom::before{background:none}
+html[data-look="light"] .as-garage .dl-back,html[data-look="light"] .as-garage .dl-arrow,html[data-look="light"] .as-garage .dl-paint-toggle,html[data-look="light"] .as-garage .dl-buy{border:2px solid var(--ink);border-radius:10px;background:var(--cream);color:var(--ink);box-shadow:3px 3px 0 var(--ink);font-family:Arial,Helvetica,sans-serif;font-weight:800;opacity:1}
+html[data-look="light"] .as-garage .dl-back{padding:10px 16px}
+html[data-look="light"] .as-garage .dl-arrow{font-size:2rem;height:60px;width:44px}html[data-look="light"] .as-garage .dl-arrow::before{display:none}
+html[data-look="light"] .as-garage .dl-prev::after{content:"‹"}html[data-look="light"] .as-garage .dl-next::after{content:"›"}
+html[data-look="light"] .as-garage .dl-buy{background:#c4edff}html[data-look="light"] .as-garage .dl-buy.is-equipped{background:var(--yellow)}
+html[data-look="light"] .as-garage .dl-spec dd,html[data-look="light"] .as-garage .dl-desc,html[data-look="light"] .as-garage .dl-note{color:var(--ink)}
+html[data-look="light"] .as-garage .dl-swatch.on{box-shadow:0 0 0 3px var(--paper),0 0 0 5px var(--ink)}
+body:has(.game-panel.home-open) #turn-phone { display:none !important; }   /* it would cover the car */
