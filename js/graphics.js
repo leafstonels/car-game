@@ -28,7 +28,15 @@
     shader.fragmentShader = 'uniform float backlight;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 1.15, .55) * backlight * .14;`);
   };
-  const bushLeaves = leaves.clone();   // no wind: bushes sit low and tight
+  const bushLeaves = leaves.clone();
+  bushLeaves.onBeforeCompile = shader => {
+    shader.uniforms.clock = clock;
+    shader.vertexShader = 'uniform float clock;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec3 root = vec3(instanceMatrix[3]); float lean = max(position.y + .5, 0.0);
+      transformed.x += sin(clock * 1.6 + root.x * .5 + root.z * .3) * lean * .045 + sin(clock * 4.0 + position.z * 6.0) * lean * .015;
+      transformed.z += cos(clock * 1.3 + root.z * .4) * lean * .03;`);
+  };
+  const contact = new THREE.MeshBasicMaterial({ map: soft, color: '#000', transparent: true, opacity: .55, depthWrite: false });
   const bark = new THREE.MeshStandardMaterial({ vertexColors: true, normalMap: bumps, roughness: 1 });
 
   // joins pieces into one shape; each piece says what colour every point is
@@ -85,7 +93,7 @@
       const key = `${at.x / 60 | 0},${at.z / 60 | 0},${taken.length % 3}`; if (!areas.has(key)) areas.set(key, []); areas.get(key).push(spot); crown.removeFromParent(); }
     for (const trunk of trunks) { trunk.getWorldPosition(at); if (taken.some(s => Math.hypot(s.x - at.x, s.z - at.z) < .2)) trunk.removeFromParent(); }
     const shapes = [0, 1, 2].map(treeShape), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color();
-    const contact = new THREE.MeshBasicMaterial({ map: soft, color: '#000', transparent: true, opacity: .55, depthWrite: false }), disc = new THREE.PlaneGeometry(5, 5).rotateX(-Math.PI / 2);
+    const disc = new THREE.PlaneGeometry(5, 5).rotateX(-Math.PI / 2);
     for (const [key, spots] of areas) {
       const shape = shapes[Number(key.split(',')[2])];
       const make = (geo, material) => { const mesh = new THREE.InstancedMesh(geo, material, spots.length); worldGroup.add(mesh); return mesh; };
@@ -110,6 +118,7 @@
 
   // ---- bushes, hedges and grass in every building
   const blades = canvasTexture(256, (ctx, n) => { ctx.fillStyle = '#e4e4e4'; ctx.fillRect(0, 0, n, n);
+    for (let i = 0; i < 40; i++) { ctx.fillStyle = i % 2 ? '#fff6b044' : '#3c5a2838'; ctx.beginPath(); ctx.arc(20 + rnd() * (n - 40), 20 + rnd() * (n - 40), 6 + rnd() * 14, 0, 7); ctx.fill(); }
     for (let i = 0; i < 5000; i++) { const x = rnd() * n, y = rnd() * n, v = 160 + rnd() * 95 | 0; ctx.strokeStyle = `rgb(${v},${v},${v * .8 | 0})`; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + rnd() * 4 - 2, y - 3 - rnd() * 5); ctx.stroke(); } });
   blades.wrapS = blades.wrapT = THREE.RepeatWrapping; blades.colorSpace = THREE.SRGBColorSpace; blades.anisotropy = 4;
   const LEAF_GREENS = ['4f8f55', '5a9e58', '3f8f3a', '357a35', '3f7a3a'];
@@ -134,25 +143,92 @@
       for (let i = 0; i < count; i++) {
         const at = mid.clone(); at[along] = box.min[along] + step * (i + .5);
         const scale = size.clone().multiplyScalar(.56); scale[along] = step * .62; scale.y = Math.max(.35, size.y * .58);
-        const key = `${at.x / 60 | 0},${at.z / 60 | 0}`; if (!areas.has(key)) areas.set(key, []); areas.get(key).push(new THREE.Matrix4().compose(at, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (rnd() - .5) * .3), scale));
+        const key = `${at.x / 60 | 0},${at.z / 60 | 0}`; if (!areas.has(key)) areas.set(key, []); areas.get(key).push({ at, matrix: new THREE.Matrix4().compose(at, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (rnd() - .5) * 6), scale) });
       }
       bush.removeFromParent();
     }
-    const centre = new THREE.Vector3(), shade = v => new THREE.Color('#57984a').multiplyScalar(.8 + v.y * .35);
-    const core = new THREE.IcosahedronGeometry(.75, 1); core.userData.solid = true;
-    const pieces = [{ geo: core, colour: v => shade(v).multiplyScalar(.75), normalFrom: centre }];
-    for (let i = 0; i < (lite ? 30 : 60); i++) {
-      const d = new THREE.Vector3(rnd() - .5, rnd() - .5, rnd() - .5).normalize().multiplyScalar(.8 + rnd() * .2);
-      const card = new THREE.PlaneGeometry(.6, .6); card.applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd() * 6, rnd() * 6, rnd() * 6))); card.translate(d.x, d.y, d.z);
-      pieces.push({ geo: card, colour: shade, normalFrom: centre });
+    const shapes = [0, 1, 2].map(bushShape), m = new THREE.Matrix4(), tint = new THREE.Color(), flat = new THREE.PlaneGeometry(2.8, 2.8).rotateX(-Math.PI / 2);
+    for (const list of areas.values()) {
+      const shadow = new THREE.InstancedMesh(flat, contact, list.length);
+      list.forEach(({ at, matrix }, i) => {
+        const onBed = lawns.some(l => { const b = new THREE.Box3().setFromObject(l); return at.x > b.min.x && at.x < b.max.x && at.z > b.min.z && at.z < b.max.z; });
+        const size = new THREE.Vector3().setFromMatrixScale(matrix); shadow.setMatrixAt(i, m.compose(new THREE.Vector3(at.x, onBed ? .39 : .13, at.z), new THREE.Quaternion(), new THREE.Vector3(size.x, 1, size.z)));
+      });
+      shadow.computeBoundingSphere(); worldGroup.add(shadow);
+      shapes.forEach((shape, kind) => {
+        const some = list.filter((_, i) => i % 3 === kind); if (!some.length) return;
+        const mesh = new THREE.InstancedMesh(shape, bushLeaves, some.length);
+        some.forEach(({ matrix }, i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, tint.setRGB(.75 + rnd() * .55, .85 + rnd() * .3, .6 + rnd() * .5)); });
+        mesh.castShadow = true; mesh.computeBoundingSphere(); worldGroup.add(mesh);
+      });
     }
-    const shape = join(pieces);
-    for (const list of areas.values()) { const mesh = new THREE.InstancedMesh(shape, bushLeaves, list.length); list.forEach((m, i) => mesh.setMatrixAt(i, m)); mesh.castShadow = true; mesh.computeBoundingSphere(); worldGroup.add(mesh); }
     // the grass painted on the ground (world.js) gets the same speckle
     worldGroup.traverse(o => { if (o.isMesh && o.geometry.type === 'PlaneGeometry' && o.geometry.parameters.width > 200 && o.material.map) {
       const canvas = o.material.map.image, ctx = canvas.getContext('2d'), img = ctx.getImageData(0, 0, canvas.width, canvas.height), d = img.data;
-      for (let i = 0; i < d.length; i += 4) if (d[i + 1] > d[i] + 35 && d[i + 1] > d[i + 2] + 60) { const k = .72 + rnd() * .5; d[i] *= k; d[i + 1] *= k; d[i + 2] *= k; }
+      for (let i = 0; i < d.length; i += 4) if (d[i + 1] > d[i] + 35 && d[i + 1] > d[i + 2] + 60) { const n = i / 4, patch = noise(n % canvas.width, n / canvas.width | 0, 64) - .5, k = .8 + rnd() * .35 + patch * .35; d[i] *= k + patch * .45; d[i + 1] *= k; d[i + 2] *= k - patch * .2; }
       ctx.putImageData(img, 0, 0); o.material.map.needsUpdate = true; } });
+    grass(lawns);
+  }
+  // a bush: a wide lower ring of leaf clusters, a smaller ring above it and a ragged top
+  function bushShape(kind) {
+    const pieces = [], clusters = [[0, -.15, 0, .7]];
+    for (const [count, out, y, r] of [[5, .6, -.3, .46], [3, .35, .25, .42], [1 + kind, .2, .6, .3]])
+      for (let i = 0; i < count; i++) { const a = i / count * 6.3 + kind * 2 + rnd(); clusters.push([Math.cos(a) * out, y + rnd() * .2, Math.sin(a) * out, r * (.75 + rnd() * .5)]); }
+    for (const [x, y, z, r] of clusters) {
+      const centre = new THREE.Vector3(x, y, z), shade = v => new THREE.Color('#57984a').multiplyScalar(Math.max(.45, Math.min(1.25, .85 + v.y * .4)));
+      const core = new THREE.IcosahedronGeometry(r * .65, 0).translate(x, y, z); core.userData.solid = true; pieces.push({ geo: core, colour: v => shade(v).multiplyScalar(.7), normalFrom: centre });
+      for (let i = 0; i < (lite ? 7 : 16); i++) {
+        const d = new THREE.Vector3(rnd() - .5, rnd() - .5, rnd() - .5).normalize().multiplyScalar(r).add(centre);
+        const card = new THREE.PlaneGeometry(r * .9, r * .9); card.applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd() * 6, rnd() * 6, rnd() * 6))); card.translate(d.x, d.y, d.z);
+        pieces.push({ geo: card, colour: shade, normalFrom: centre });
+      }
+    }
+    return join(pieces);
+  }
+
+  // ---- grass: clumps of blades on every lawn, swaying, thinner and then gone with distance
+  const tufts = [], blade = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1, envMapIntensity: .4 });
+  blade.onBeforeCompile = shader => {
+    shader.uniforms.clock = clock;
+    shader.vertexShader = 'uniform float clock;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec3 root = vec3(instanceMatrix[3]); float bend = position.y * position.y * .7;
+      transformed.x += sin(clock * 2.1 + root.x * .45 + root.z * .2) * bend + sin(clock * 4.3 + root.z) * bend * .3;
+      transformed.z += cos(clock * 1.7 + root.z * .4) * bend * .6;`);
+  };
+  function clumpShape() {
+    const position = [], color = [], normal = [], low = new THREE.Color('#3f7a2e'), high = new THREE.Color('#a5d566');
+    for (let i = 0; i < 9; i++) {
+      const a = rnd() * 6.3, x = (rnd() - .5) * .55, z = (rnd() - .5) * .55, h = .16 + rnd() * .2, w = .045, lean = (rnd() - .5) * .3, sx = Math.cos(a) * w, sz = Math.sin(a) * w;
+      position.push(x - sx, 0, z - sz, x + sx, 0, z + sz, x + lean, h, z + lean * .6);
+      color.push(...low.toArray(), ...low.toArray(), ...high.toArray()); normal.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+    }
+    const geo = new THREE.BufferGeometry(); for (const [name, list] of Object.entries({ position, color, normal })) geo.setAttribute(name, new THREE.Float32BufferAttribute(list, 3)); return geo;
+  }
+  function grass(lawns) {
+    const cells = new Map(), shape = clumpShape();
+    const sow = (x, y, z) => {
+      const patch = noise(x + 500, z + 500, 8); if (rnd() > .25 + patch * 1.1) return;   // thicker in some places
+      const key = `${x / 24 | 0},${z / 24 | 0}`; if (!cells.has(key)) cells.set(key, []); cells.get(key).push({ x, y, z, patch });
+    };
+    for (const lawn of lawns) { const b = new THREE.Box3().setFromObject(lawn); for (let x = b.min.x + .35; x < b.max.x - .25; x += .55) for (let z = b.min.z + .35; z < b.max.z - .25; z += .55) sow(x + rnd() * .2, b.max.y, z + rnd() * .2); }
+    // lawns painted straight onto the ground: look up the painting to find them
+    worldGroup.traverse(o => { if (!(o.isMesh && o.geometry.type === 'PlaneGeometry' && o.geometry.parameters.width > 200 && o.material.map)) return;
+      const canvas = o.material.map.image, data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data, { width, height: depth } = o.geometry.parameters;
+      const green = (x, z) => { const i = (((z - o.position.z) / depth + .5) * canvas.height | 0) * canvas.width * 4 + (((x - o.position.x) / width + .5) * canvas.width | 0) * 4; return data[i + 1] > data[i] + 35 && data[i + 1] > data[i + 2] + 60; };
+      for (let x = 1; x < WORLD.width - 1; x += .8) for (let z = 1; z < WORLD.depth - 1; z += .8)
+        if (green(x, z) && green(x - .5, z) && green(x + .5, z) && green(x, z - .5) && green(x, z + .5)) sow(x + rnd() * .3 - .15, .02, z + rnd() * .3 - .15);
+    });
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), tint = new THREE.Color();
+    for (const list of cells.values()) {
+      list.sort(() => rnd() - .5);   // so that drawing only the first part thins the grass evenly
+      const mesh = new THREE.InstancedMesh(shape, blade, list.length);
+      list.forEach(({ x, y, z, patch }, i) => {
+        const tall = .6 + patch * .8 + rnd() * .35;
+        mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, rnd() * 6.3), new THREE.Vector3(1, tall, 1)));
+        mesh.setColorAt(i, tint.setRGB(.75 + (1 - patch) * .6, .85 + rnd() * .3, .7 + rnd() * .3));
+      });
+      mesh.receiveShadow = true; mesh.computeBoundingSphere(); worldGroup.add(mesh); tufts.push({ mesh, all: list.length });
+    }
   }
 
   // ---- image-based lighting: cars and surfaces reflect a sky
@@ -181,6 +257,8 @@
   const dullFrame = worldFrame;
   worldFrame = dt => { if (!patches.length && worldBuilt) plant(); clock.value += dt;
     for (const { near, far } of patches) { const c = near.boundingSphere.center, close = Math.hypot(c.x - camera.position.x, c.z - camera.position.z) - near.boundingSphere.radius < (lite ? 35 : 70); near.visible = close; far.visible = !close; }
+    for (const { mesh, all } of tufts) { const c = mesh.boundingSphere.center, d = Math.hypot(c.x - camera.position.x, c.z - camera.position.z) - mesh.boundingSphere.radius;
+      mesh.visible = d < (lite ? 25 : 60); mesh.count = d < (lite ? 10 : 22) ? all : Math.ceil(all * .4); }
     sky(); dullFrame(dt); };
   // Everything is made ready behind the loading screen: car models, engine sounds, the town and its graphics.
   const job = loadingScreen(3e6), wait = ms => new Promise(done => setTimeout(done, ms));
@@ -208,4 +286,4 @@
   exitWorldMode = (...args) => { sunDisc.visible = moonDisc.visible = false; return leaveWorld(...args); };
   const townPicture = cafeSnapshot;
   cafeSnapshot = () => { const seen = [sunDisc.visible, moonDisc.visible]; sunDisc.visible = moonDisc.visible = false; townPicture(); [sunDisc.visible, moonDisc.visible] = seen; };
-})();
+})(); 
