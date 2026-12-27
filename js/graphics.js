@@ -32,7 +32,7 @@
   bushLeaves.onBeforeCompile = shader => {
     shader.uniforms.clock = clock;
     shader.vertexShader = 'uniform float clock;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      vec3 root = vec3(instanceMatrix[3]); float lean = max(position.y + .5, 0.0);
+      vec3 root = vec3(instanceMatrix[3]); float lean = max(position.y, 0.0) * position.y;
       transformed.x += sin(clock * 1.6 + root.x * .5 + root.z * .3) * lean * .045 + sin(clock * 4.0 + position.z * 6.0) * lean * .015;
       transformed.z += cos(clock * 1.3 + root.z * .4) * lean * .03;`);
   };
@@ -139,15 +139,16 @@
     const areas = new Map();
     for (const bush of bushes) {
       const box = new THREE.Box3().setFromObject(bush), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3()), along = size.x > size.z ? 'x' : 'z';
-      const count = Math.max(1, Math.round(size[along] / Math.max(1.2, size.y * 1.3))), step = size[along] / count;
+      const hedge = size[along] > 2.4, wide = Math.min(1.5, Math.max(.6, Math.min(size.x, size.z) * .9)), tall = Math.min(2.4, Math.max(1.3, size.y * 1.7));
+      const count = hedge ? Math.round(size[along] / (wide * .8)) : 1, step = size[along] / count;
       for (let i = 0; i < count; i++) {
-        const at = mid.clone(); at[along] = box.min[along] + step * (i + .5);
-        const scale = size.clone().multiplyScalar(.56); scale[along] = step * .62; scale.y = Math.max(.35, size.y * .58);
-        const key = `${at.x / 60 | 0},${at.z / 60 | 0}`; if (!areas.has(key)) areas.set(key, []); areas.get(key).push({ at, matrix: new THREE.Matrix4().compose(at, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (rnd() - .5) * 6), scale) });
+        const at = mid.clone(); if (hedge) at[along] = box.min[along] + step * (i + .5);
+        const base = new THREE.Vector3(at.x, box.min.y, at.z), scale = new THREE.Vector3(wide, tall * (.82 + rnd() * .36), wide);
+        const key = `${at.x / 60 | 0},${at.z / 60 | 0}`; if (!areas.has(key)) areas.set(key, []); areas.get(key).push({ at, matrix: new THREE.Matrix4().compose(base, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.3), scale) });
       }
       bush.removeFromParent();
     }
-    const shapes = [0, 1, 2].map(bushShape), m = new THREE.Matrix4(), tint = new THREE.Color(), flat = new THREE.PlaneGeometry(2.8, 2.8).rotateX(-Math.PI / 2);
+    const shapes = [0, 1, 2].map(bushShape), m = new THREE.Matrix4(), tint = new THREE.Color(), flat = new THREE.PlaneGeometry(1.7, 1.7).rotateX(-Math.PI / 2);
     for (const list of areas.values()) {
       const shadow = new THREE.InstancedMesh(flat, contact, list.length);
       list.forEach(({ at, matrix }, i) => {
@@ -169,18 +170,21 @@
       ctx.putImageData(img, 0, 0); o.material.map.needsUpdate = true; } });
     grass(lawns);
   }
-  // a bush: a wide lower ring of leaf clusters, a smaller ring above it and a ragged top
+  // a columnar shrub, one unit tall: upright branches carrying staggered tiers of pointed leaves, dark inside, bright at the tips
   function bushShape(kind) {
-    const pieces = [], clusters = [[0, -.15, 0, .7]];
-    for (const [count, out, y, r] of [[5, .6, -.3, .46], [3, .35, .25, .42], [1 + kind, .2, .6, .3]])
-      for (let i = 0; i < count; i++) { const a = i / count * 6.3 + kind * 2 + rnd(); clusters.push([Math.cos(a) * out, y + rnd() * .2, Math.sin(a) * out, r * (.75 + rnd() * .5)]); }
-    for (const [x, y, z, r] of clusters) {
-      const centre = new THREE.Vector3(x, y, z), shade = v => new THREE.Color('#57984a').multiplyScalar(Math.max(.45, Math.min(1.25, .85 + v.y * .4)));
-      const core = new THREE.IcosahedronGeometry(r * .65, 0).translate(x, y, z); core.userData.solid = true; pieces.push({ geo: core, colour: v => shade(v).multiplyScalar(.7), normalFrom: centre });
-      for (let i = 0; i < (lite ? 7 : 16); i++) {
-        const d = new THREE.Vector3(rnd() - .5, rnd() - .5, rnd() - .5).normalize().multiplyScalar(r).add(centre);
-        const card = new THREE.PlaneGeometry(r * .9, r * .9); card.applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd() * 6, rnd() * 6, rnd() * 6))); card.translate(d.x, d.y, d.z);
-        pieces.push({ geo: card, colour: shade, normalFrom: centre });
+    const V = (x, y, z) => new THREE.Vector3(x, y, z), pieces = [];
+    const stems = [[0, 0, 1]]; for (let i = 0; i < 3 + kind % 2; i++) { const a = i * 2.2 + kind + rnd(); stems.push([Math.cos(a) * .27, Math.sin(a) * .27, .55 + rnd() * .3]); }
+    for (const [x, z, top] of stems) {
+      pieces.push(limb(V(x * .2, 0, z * .2), V(x, top * .75, z), .045, .012));
+      const heart = new THREE.IcosahedronGeometry(1, 0).scale(.13, top * .36, .13).translate(x, top * .5, z); heart.userData.solid = true;
+      pieces.push({ geo: heart, colour: () => new THREE.Color('#1f3d1c'), normalFrom: V(x, top * .5, z) });
+      const count = Math.round(top * (lite ? 30 : 55));
+      for (let i = 0; i < count; i++) {
+        const t = (i + rnd()) / count, y = .08 + t * (top - .14), a = i * 2.4 + rnd(), reach = (.2 - t * t * .15) * (i % 7 < 4 ? 1.15 : .7) * (.8 + rnd() * .4);
+        const out = V(Math.cos(a), 0, Math.sin(a)), way = out.clone().multiplyScalar(.45).setY(1).normalize(), long = .15 - t * .05 + rnd() * .04, from = V(x, y, z).addScaledVector(out, reach * .7);
+        const leaf = new THREE.ConeGeometry(.045, long, 3, 1, true); leaf.userData.solid = true;
+        leaf.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), way)).translate(...from.clone().addScaledVector(way, long / 2).toArray());
+        pieces.push({ geo: leaf, colour: v => new THREE.Color('#2d5a27').lerp(new THREE.Color('#a8d65c'), Math.min(1, v.distanceTo(from) / long * (.45 + t * .7))), normalFrom: V(x, y - .1, z) });
       }
     }
     return join(pieces);
@@ -206,7 +210,17 @@
   }
   function grass(lawns) {
     const cells = new Map(), shape = clumpShape();
+    // everything solid, sorted into squares, so each clump can look straight down and see whether something covers it
+    const solids = new Map(), ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3();
+    worldGroup.updateMatrixWorld(true);
+    worldGroup.traverse(o => { if (!o.isMesh || o.isInstancedMesh || o.material.transparent || o.geometry.parameters?.width > 200) return;
+      const b = new THREE.Box3().setFromObject(o); if (b.min.y > 1) return;
+      for (let i = Math.floor(b.min.x / 8); i <= Math.floor(b.max.x / 8); i++) for (let k = Math.floor(b.min.z / 8); k <= Math.floor(b.max.z / 8); k++) { const key = `${i},${k}`; if (!solids.has(key)) solids.set(key, []); solids.get(key).push(o); } });
+    const covered = (x, y, z) => [[0, 0], [.4, 0], [-.4, 0], [0, .4], [0, -.4]].some(([dx, dz]) => {
+      ray.set(from.set(x + dx, 6, z + dz), down); ray.far = 6 - y - .015;
+      return ray.intersectObjects(solids.get(`${Math.floor((x + dx) / 8)},${Math.floor((z + dz) / 8)}`) || [], false).some(hit => hit.object.material.color?.getHexString() !== '6fae52'); });
     const sow = (x, y, z) => {
+      if (covered(x, y, z)) return;
       const patch = noise(x + 500, z + 500, 8); if (rnd() > .25 + patch * 1.1) return;   // thicker in some places
       const key = `${x / 24 | 0},${z / 24 | 0}`; if (!cells.has(key)) cells.set(key, []); cells.get(key).push({ x, y, z, patch });
     };
@@ -286,4 +300,4 @@
   exitWorldMode = (...args) => { sunDisc.visible = moonDisc.visible = false; return leaveWorld(...args); };
   const townPicture = cafeSnapshot;
   cafeSnapshot = () => { const seen = [sunDisc.visible, moonDisc.visible]; sunDisc.visible = moonDisc.visible = false; townPicture(); [sunDisc.visible, moonDisc.visible] = seen; };
-})(); 
+})();
