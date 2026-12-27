@@ -36,12 +36,18 @@ function soundStart() {
   for (const [name, url] of Object.entries(SOUND_FILES)) load(url).then(buffer => { snd[name] = buffer; }).catch(() => console.warn('sound file not found, using the built-in one:', url));
   snd.nitro = hiss('bandpass', 900); snd.wind = hiss('lowpass', 700); snd.skid = hiss('bandpass', 2600);
 }
+// The recordings of one engine, downloaded and decoded once (graphics.js asks for them all while the game loads).
+const engineFiles = name => { const revs = [2000, 3000, 4000, 5000, 6000]; return [['idle', ENGINES[name]], ...revs.map(n => [n, n]), ...(OFF_THROTTLE.includes(name) ? revs.map(n => ['off' + n, n]) : [])]; };
+function engineBuffers(name) {
+  const cache = snd.buffers ||= {};
+  return cache[name] ||= Promise.all(engineFiles(name).map(([file]) => fetch(`sounds/engine/${name}/${name === 'engine1' ? '' : name + '-'}${file}.wav`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+    .then(data => new Promise((ok, no) => snd.ctx.decodeAudioData(data, ok, no)))));
+}
 // Loads an engine the first time a car needs it. null = still loading, false = files missing.
 function engineSet(name) {
   const sets = snd.sets ||= {}; if (name in sets) return sets[name];
-  sets[name] = null; const ctx = snd.ctx, idle = ENGINES[name], revs = [2000, 3000, 4000, 5000, 6000], files = [['idle', idle], ...revs.map(n => [n, n]), ...(OFF_THROTTLE.includes(name) ? revs.map(n => ['off' + n, n]) : [])];
-  Promise.all(files.map(([file]) => fetch(`sounds/engine/${name}/${name === 'engine1' ? '' : name + '-'}${file}.wav`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
-    .then(data => new Promise((ok, no) => ctx.decodeAudioData(data, ok, no))))).then(buffers => {
+  sets[name] = null; const ctx = snd.ctx, files = engineFiles(name);
+  engineBuffers(name).then(buffers => {
     const gain = ctx.createGain(), muffle = ctx.createBiquadFilter(); gain.gain.value = 0; muffle.type = 'lowpass'; muffle.connect(gain).connect(snd.car);
     const layers = buffers.map((buffer, i) => {
       const s = ctx.createBufferSource(), mix = ctx.createGain(); mix.gain.value = 0; s.buffer = buffer; s.loop = true;
