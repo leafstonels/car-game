@@ -4,14 +4,14 @@ html { --bg:#FAF7F0; --card:#fff; --ink:#111; --sky:#C8ECFF; --blush:#FFD6D6; --
   --display:'Barlow Condensed','Arial Narrow',sans-serif; --label:'Space Mono',ui-monospace,monospace; --edge:24px; }
 html[data-look="dark"] { --bg:#191B20; --card:#262930; --ink:#FAF7F0; }
 
-#home { position:absolute; inset:0; z-index:4; display:grid; grid-template:"top top" 48px "title title" auto "stage stage" minmax(0,1fr) "play play" auto "nav nav" auto / 1fr 1fr; gap:16px; padding:var(--edge); box-sizing:border-box; color:var(--ink); font-family:var(--label); pointer-events:none; transition:opacity .45s; }
+#home { position:absolute; inset:0; z-index:4; color:var(--ink); font-family:var(--label); pointer-events:none; transition:opacity .45s; }
 #home.gone { opacity:0; visibility:hidden; }
-#home header { grid-area:title; padding:8px 0; }
-#home .eyebrow { margin:0 0 4px; color:var(--ink); font:700 .72rem var(--label); letter-spacing:.12em; }
-#home h1 { margin:0; font:italic 800 clamp(2.8rem,7vmin,4.5rem)/.9 var(--display); }
-#home-stage { grid-area:stage; border:2px solid var(--ink); border-radius:12px; box-shadow:5px 5px 0 var(--ink); }
-#home .play { grid-area:play; display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-#home nav { grid-area:nav; display:flex; flex-wrap:wrap; gap:8px 16px; }
+#home header { position:absolute; top:74px; width:100%; text-align:center; }
+#home .eyebrow { display:inline-block; margin:0 0 8px; padding:4px 8px; background:var(--card); color:var(--ink); border:2px solid var(--ink); border-radius:8px; font:700 .72rem var(--label); letter-spacing:.12em; }
+#home h1 { margin:0; font:italic 800 clamp(3rem,9vw,6rem)/.9 var(--display); text-shadow:4px 4px 0 var(--bg); }
+#home nav, #home .play { position:absolute; bottom:calc(20px + env(safe-area-inset-bottom)); display:flex; gap:12px; }
+#home nav { left:20px; }
+#home .play { right:24px; flex-direction:column; width:min(290px,42vw); }
 
 #home button, #home-pop button, #home-back, html[data-look] #esc button { border:2px solid var(--ink); border-radius:8px; background:var(--card); color:var(--ink); box-shadow:2px 2px 0 var(--ink); font:700 .8rem var(--label); text-transform:uppercase; cursor:pointer; pointer-events:auto; transition:transform .12s,box-shadow .12s; }
 #home nav button { min-height:40px; padding:8px 24px; }
@@ -23,9 +23,6 @@ html[data-look="dark"] { --bg:#191B20; --card:#262930; --ink:#FAF7F0; }
 #home button:active, #home .play button:active, #home-pop button:not(:disabled):active, html[data-look] #esc button:active { transform:translate(2px,2px); box-shadow:0 0 0 var(--ink); }
 #home button:focus-visible, #home-pop button:focus-visible, html[data-look] #esc button:focus-visible, html .game-panel.home-open .world-driver:focus-visible { outline:3px solid var(--ink); outline-offset:4px; }
 
-/* the 3D scene sits inside the frame (home.js places the canvas) */
-.game-panel.world-mode.home-open .canvas-wrap { background:var(--bg); }
-.game-panel.home-open .canvas-wrap canvas { border-radius:12px; }
 html .game-panel.home-open .world-driver, html .game-panel.home-open .world-money { top:var(--edge); height:48px; box-sizing:border-box; border:2px solid var(--ink); border-radius:8px; background:var(--card); color:var(--ink); box-shadow:2px 2px 0 var(--ink); font-family:var(--label); }
 html .game-panel.home-open .world-driver { left:var(--edge); right:auto; padding:4px 16px 4px 4px; }
 html .game-panel.home-open .world-driver-photo { width:36px; height:36px; border-color:var(--ink); }
@@ -47,15 +44,8 @@ html[data-look] #esc section { width:min(92vw,420px); font-family:var(--label); 
 .speed-hud, .world-abilities, .world-hint, .touch { transition:opacity .6s; }
 .home-open .speed-hud, .home-open .world-abilities, .home-open .world-hint, .home-open .touch, .home-open .cf-map, .home-open .cf-job { opacity:0; pointer-events:none; visibility:hidden; }
 
-@media (max-width:599px) { html { --edge:16px; } #home .play { grid-template-columns:1fr; gap:12px; } #home .play button { min-height:64px; } #home nav button { flex:1; padding:8px; } }
-/* phones held sideways: title joins the top bar, actions and utilities share one row */
-@media (max-height:500px) {
-  html { --edge:12px; }
-  #home { grid-template:"title" 48px "stage" minmax(0,1fr) "play" auto "nav" auto / 1fr; gap:10px; }
-  #home header { padding:0; text-align:center; align-self:center; } #home .eyebrow { display:none; } #home h1 { font-size:2.4rem; }
-  #home .play button { min-height:48px; font-size:1.4rem; } #home .play small { display:inline; margin-left:8px; font-size:.6rem; }
-  #home nav { justify-content:center; } #home nav button { min-height:32px; padding:4px 24px; }
-}
+@media (max-width:620px) { html { --edge:16px; } #home nav { flex-direction:column; left:12px; } #home .play { right:14px; width:min(290px,50vw); } #home nav button { padding:8px 12px; } #home .play button { min-height:64px; padding:8px 4px; font-size:clamp(1.1rem,5.6vw,1.4rem); } }
+@media (max-height:500px) { html { --edge:12px; } #home header { top:12px; } #home .eyebrow { display:none; } #home h1 { font-size:2.6rem; } #home .play button { min-height:52px; font-size:1.4rem; } #home nav { flex-direction:row; } }
 @media (prefers-reduced-motion:reduce) { #home, #home button, #home-pop button, html[data-look] #esc button { transition:none; } #home button:hover, #home-pop button:hover, html[data-look] #esc button:hover { transform:none; } }
 
 

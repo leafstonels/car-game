@@ -19,7 +19,7 @@ function toggleTheme(button) {
     { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${reach}px at ${x}px ${y}px)`] },
     { duration: 650, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
 }
-ui.game.querySelector('.canvas-wrap').insertAdjacentHTML('beforeend', `<div id="home" class="gone"><header><p class="eyebrow">ONLINE VEHICLE COMBAT</p><h1>ROAD <span>RUMBLE</span></h1></header><div id="home-stage"></div>
+ui.game.querySelector('.canvas-wrap').insertAdjacentHTML('beforeend', `<div id="home" class="gone"><header><p class="eyebrow">ONLINE VEHICLE COMBAT</p><h1>ROAD <span>RUMBLE</span></h1></header>
 <nav><button data-home="garage">Garage</button><button data-home="options">Options</button><button data-home="about">About</button></nav>
 <div class="play"><button data-home="single">SINGLEPLAYER<small>DRIVE ON YOUR OWN</small></button><button data-home="multi">MULTIPLAYER<small>UP TO 6 DRIVERS</small></button></div></div>
 <button id="home-back" type="button">Home</button>`);
@@ -46,30 +46,15 @@ function play(room, others = []) {
   }
   home.open = false; home.leaving = .001; homeEl.classList.add('gone'); ui.game.classList.remove('home-open');
 }
-// Keeps the 3D picture inside the frame on the home screen, and full size otherwise.
-let framed = '';
-function frameScene(on) {
-  const canvas = renderer.domElement, box = on && document.querySelector('#home-stage').getBoundingClientRect();
-  const from = on && canvas.parentElement.getBoundingClientRect(), want = box ? [box.left - from.left + 2, box.top - from.top + 2, box.width - 4, box.height - 4].map(Math.round).join() : '';
-  if (want === framed) return;
-  framed = want;
-  const values = want.split(',');
-  ['left', 'top', 'width', 'height'].forEach((name, i) => want ? canvas.style.setProperty(name, `${values[i]}px`, 'important') : canvas.style.removeProperty(name));
-  canvas.style.position = want ? 'absolute' : '';
-  fitRenderer();
-}
-// The camera: a close three-quarter view of the car on the home screen, then swinging round to the chase view.
+// The camera: facing the car's nose on the home screen, then swinging round to the chase view.
 function homeCamera(t) {
-  const car = state.cars.p1, e = t * t * (3 - 2 * t), turn = car.angle + .65 * (1 - e) + Math.PI * e, mix = (a, b) => a + (b - a) * e;
-  const tan = Math.tan(20 * Math.PI / 180), near = Math.max(2.9 / tan, 4.0 / (tan * camera.aspect));   // far enough to fit the whole car
-  const far = mix(near, 8.2);
-  camera.fov = mix(40, 64); camera.updateProjectionMatrix();
-  camera.position.set(car.x + Math.sin(turn) * far, mix(1 + near * .28, 4.8), car.z + Math.cos(turn) * far);
-  cameraTarget.set(car.x + Math.sin(car.angle) * 7 * e, mix(.5, 1.25), car.z + Math.cos(car.angle) * 7 * e); camera.lookAt(cameraTarget);
+  const car = state.cars.p1, e = t * t * (3 - 2 * t), turn = car.angle + Math.PI * e, mix = (a, b) => a + (b - a) * e;
+  const far = mix(9 / Math.min(1, Math.max(.6, camera.aspect)), 8.2);
+  camera.position.set(car.x + Math.sin(turn) * far, mix(2.8, 4.8), car.z + Math.cos(turn) * far);
+  cameraTarget.set(car.x + Math.sin(car.angle) * 7 * e, mix(.6, 1.25), car.z + Math.cos(car.angle) * 7 * e); camera.lookAt(cameraTarget);
 }
 const driveFrame = worldFrame;
 worldFrame = dt => {
-  if (!home.open) frameScene(false);
   if (!home.open && !home.leaving) {
     // Two people can take the last place at once: whoever arrived last goes back.
     if (net.room && [...net.others.values()].filter(o => o.data.j < net.joined).length >= ROOM_MAX) { openHome(); popShow('Room full', '<p>Someone took the last place just before you.</p>'); return; }
@@ -77,7 +62,6 @@ worldFrame = dt => {
   }
   if (dealershipOpen()) return;
   if (home.leaving) { home.leaving = Math.min(1, home.leaving + dt / 1.6); }
-  if (home.open) frameScene(true);
   netOwnTag(false); homeCamera(home.leaving); followSun(state.cars.p1); animateDealership(dt); renderer.render(scene, camera);
   if (home.leaving === 1) home.leaving = 0;
 };
