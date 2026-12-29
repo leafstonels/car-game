@@ -92,7 +92,7 @@ function driveSound() {
   // Revs rise smoothly with speed. Once you hold top speed they ease down to a calm cruising note.
   const holding = share > .92 && share < 1.05 && !!keys.w;
   snd.cruise = (snd.cruise || 0) + ((holding ? 1 : 0) - (snd.cruise || 0)) * Math.min(1, since * 1.5);
-  const cruise = snd.cruise, pull = share <= 1 ? 1000 + share * 3200 : Math.min(6000, 4200 + (share - 1) / .6 * 1800), rpm = pull + (3600 - pull) * cruise;
+  const cruise = snd.cruise, pull = share <= 1 ? 1000 + share * 3200 : Math.min(6000, 4200 + (share - 1) / .6 * 1800), rpm = typeof gearbox !== 'undefined' ? gearbox.rpm : pull + (3600 - pull) * cruise;
   const deep = car.vehicle.startsWith('tank') ? .7 : 1, gas = keys.w ? 1 : 0, loud = home.open ? 0 : 1;
   for (const { o, ratio } of snd.pipes) fadeTo(o.frequency, (30 + rpm / 50) * deep * ratio);
   fadeTo(snd.tone.frequency, 300 + share * 900);
@@ -120,7 +120,7 @@ function driveSound() {
       fadeTo(l.s.playbackRate, rpm / l.rpm * deep, .08);
     });
     const open = lift ? 8000 : gas ? 6000 : 2200; fadeTo(muffle.frequency, open + (5000 - open) * cruise, .12);   // without its own off-throttle files, just duller
-    fadeTo(gain.gain, (.22 + Math.min(1, share) * .14 + gas * .1) * (1 - .12 * cruise) * loud, .1);
+    fadeTo(gain.gain, (.22 + Math.min(1, share) * .14 + gas * .1) * (1 - .12 * cruise) * (typeof gearbox !== 'undefined' && gearbox.shifting ? .35 : 1) * loud, .05);
   }
   fadeTo(snd.wind.gain, home.open ? 0 : Math.max(0, share - .3) * .22, .2);   // wind rises with speed
   fadeTo(snd.nitro.gain, boosting ? .1 : 0); fadeTo(snd.skid.gain, braking ? .07 : 0);
