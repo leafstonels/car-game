@@ -23,17 +23,20 @@ function exhaustFlame(delayMs = 0) {
     setTimeout(() => { model.remove(burst); if (performance.now() >= flameUntil) flameLight.intensity = 0; }, 130);
   }, delayMs);
 }
+const heatSpot = { x: .5, y: .3, k: 0 };   // where the hot air shimmers on screen (set by fx.js)
 // Speed blur: the finished picture is smeared outwards from around your car, more the faster you go. Off on phones.
 (() => {
   if (matchMedia('(pointer: coarse)').matches) return;
-  const material = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { picture: { value: null }, amount: { value: 0 } },
+  const material = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { picture: { value: null }, amount: { value: 0 }, heat: { value: new THREE.Vector3() }, time: { value: 0 } },
     vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: `uniform sampler2D picture; uniform float amount; varying vec2 at;
+    fragmentShader: `uniform sampler2D picture; uniform float amount, time; uniform vec3 heat; varying vec2 at;
       void main() {
+        float hot = heat.z * smoothstep(0.13, 0.0, length((at - heat.xy) * vec2(1.0, 1.4)));
+        vec2 uv = at + vec2(sin(at.y * 190.0 - time * 31.0), cos(at.x * 160.0 - time * 27.0)) * 0.0035 * hot;
         vec2 away = at - vec2(0.5, 0.42);
         float edge = smoothstep(0.16, 0.6, length(away * vec2(1.0, 1.25)));   // the middle, where your car is, stays sharp
         vec4 sum = vec4(0.0);
-        for (int i = 0; i < 10; i++) sum += texture2D(picture, at - away * (float(i) / 9.0) * 0.09 * amount * edge);
+        for (int i = 0; i < 10; i++) sum += texture2D(picture, uv - away * (float(i) / 9.0) * 0.09 * amount * edge);
         gl_FragColor = sum / 10.0;
       }` });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material), flat = new THREE.Scene(), lens = new THREE.Camera(), size = new THREE.Vector2(), corner = new THREE.Vector2();
@@ -47,7 +50,8 @@ function exhaustFlame(delayMs = 0) {
     const pace = Math.abs(car.speed || 0) / ((vehicleById(car.vehicle) || vehicleById('car')).topSpeed * WORLD_SPEED);
     amount += (Math.max(0, Math.min(1, (pace - .5) * 1.1)) - amount) * Math.min(1, dt * 4);
     const strength = amount * motionBlur / 60;   // the slider in Settings; 60 is the normal look
-    if (strength < .03) return;
+    if (strength < .03 && heatSpot.k < .03) return;
+    material.uniforms.heat.value.set(heatSpot.x, heatSpot.y, heatSpot.k); material.uniforms.time.value = performance.now() / 1000 % 1000;
     renderer.getDrawingBufferSize(size);
     if (!picture || picture.image.width !== size.x || picture.image.height !== size.y) {
       picture?.dispose(); picture = new THREE.FramebufferTexture(size.x, size.y); picture.minFilter = picture.magFilter = THREE.LinearFilter; material.uniforms.picture.value = picture;

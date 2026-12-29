@@ -6,7 +6,11 @@ let binds = defaultBinds(), waitingFor = '', escTimer = 0;
 try { Object.assign(binds, JSON.parse(localStorage.getItem('rr-keys') || '{}')); } catch (e) { /* defaults */ }
 let motionBlur = 60;   // 0 to 100
 try { const saved = localStorage.getItem('rr-blur'); if (saved !== null) motionBlur = Number(saved); } catch (e) { /* default */ }
-const blurRow = () => matchMedia('(pointer: coarse)').matches ? '' : `<label class="line"><span>Motion blur</span><input type="range" min="0" max="100" value="${motionBlur}" data-blur></label>`;
+let mapSize = 260;   // width of the small map, in pixels
+try { mapSize = Number(localStorage.getItem('rr-map')) || 260; } catch (e) { /* default */ }
+const applyMapSize = () => document.documentElement.style.setProperty('--map-w', mapSize + 'px');
+applyMapSize();
+const blurRow = () => matchMedia('(pointer: coarse)').matches ? '' : `<label class="line"><span>Motion blur</span><input type="range" min="0" max="100" value="${motionBlur}" data-blur></label><label class="line"><span>Map size</span><input type="range" min="180" max="480" step="10" value="${mapSize}" data-map></label>`;
 const saveBinds = () => { try { localStorage.setItem('rr-keys', JSON.stringify(binds)); } catch (e) { /* not saved */ } };
 const keyName = code => code.replace(/^(Key|Digit)/, '').replace(/^(Shift|Control|Alt)Left$/, '$1').replace(/^Arrow(.*)/, 'Arrow $1');
 
@@ -49,6 +53,7 @@ esc.addEventListener('click', event => {
   else escPage(act);
 });
 esc.addEventListener('input', event => { const id = event.target.dataset.volume; if (id) setVolume(id, event.target.value / 100);
+  if ('map' in event.target.dataset) { mapSize = Number(event.target.value); applyMapSize(); try { localStorage.setItem('rr-map', mapSize); } catch (e) { /* not saved */ } }
   if ('blur' in event.target.dataset) { motionBlur = Number(event.target.value); try { localStorage.setItem('rr-blur', motionBlur); } catch (e) { /* not saved */ } } });
 
 // The old Home button becomes the Menu button (phones have no Escape key).
@@ -80,3 +85,15 @@ addEventListener('keydown', keyLayer, true); addEventListener('keyup', keyLayer,
 // The homepage's Options button is now Settings, and opens this menu.
 const settingsButton = document.querySelector('[data-home="options"]'); settingsButton.textContent = 'Settings';
 settingsButton.addEventListener('click', event => { event.stopPropagation(); settingsButton.blur(); escOpen(); });
+// The game's own clock sits above the small map, in step with the sun and moon.
+document.head.insertAdjacentHTML('beforeend', `<style>#world-hint{display:none!important}
+#map-clock{position:absolute;left:16px;z-index:3;display:none;padding:7px 14px;border-radius:99px;background:#10151fe6;color:#fff3df;font:800 14px Arial;font-variant-numeric:tabular-nums;pointer-events:none}
+@media (pointer:fine){.game-panel.world-mode:not(.home-open) #map-clock{display:block}html .world-mode .cf-map:not(.big){width:var(--map-w,260px)!important;max-width:45%}}</style>`);
+const mapClock = Object.assign(document.createElement('div'), { id: 'map-clock' }); ui.game.querySelector('.canvas-wrap').append(mapClock);
+setInterval(() => {
+  const map = document.querySelector('.cf-map'); if (!map || !worldMode) return;
+  const turn = Date.now() / DAY_CYCLE * Math.PI * 2 - 1, minutes = Math.floor((((12 + turn / Math.PI * 12) % 24) + 24) % 24 * 60);
+  const hour = Math.floor(minutes / 60);
+  mapClock.textContent = `${hour >= 6 && hour < 18 ? '☀' : '☾'} ${String(hour).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  mapClock.style.bottom = `${map.offsetHeight + 24}px`;
+}, 250);
