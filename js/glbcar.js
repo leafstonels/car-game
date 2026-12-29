@@ -116,8 +116,9 @@ function glbCarAnimate(model, speed, dt) {
   const u = model.userData; let turn = 0;
   if (u.lastYaw !== undefined) { const d = model.rotation.y - u.lastYaw; turn = Math.atan2(Math.sin(d), Math.cos(d)) / dt; }
   u.lastYaw = model.rotation.y;
-  const target = u.steer !== undefined && model === carModels.p1 && worldMode ? u.steer * .5 : Math.max(-.5, Math.min(.5, turn * (speed >= 0 ? .2 : -.2)));
-  u.wheelTurn = (u.wheelTurn || 0) + (target - (u.wheelTurn || 0)) * Math.min(1, dt * 12);
+  const exact = u.wheelAngle !== undefined && model === carModels.p1 && worldMode;
+  const target = exact ? u.wheelAngle : u.steer !== undefined && model === carModels.p1 && worldMode ? u.steer * .5 : Math.max(-.5, Math.min(.5, turn * (speed >= 0 ? .2 : -.2)));
+  u.wheelTurn = exact ? target : (u.wheelTurn || 0) + (target - (u.wheelTurn || 0)) * Math.min(1, dt * 12);
   u.spin = ((u.spin || 0) + speed * dt / wheels.radius) % (Math.PI * 2);
   for (const w of wheels.all) { w.spin.rotation.x = u.spin; if (w.front) w.node.rotation.y = u.wheelTurn; }
 }

@@ -44,3 +44,13 @@ function speedReading(car) {
     if (car && worldMode && gearbox.shifting && car.speed > 1) { camera.position.x += Math.sin(car.angle) * 3.5 * dt; camera.position.z += Math.cos(car.angle) * 3.5 * dt; }
   };
 })();
+// A full-screen menu (or the home screen) stops the car: without this the revs stay where they were.
+(() => {
+  const inner = worldFrame;
+  worldFrame = dt => {
+    const menu = [typeof dealershipOpen, typeof arenaHubOpen, typeof repairOpen, typeof cafeOpen].some((type, i) => type === 'function' && [() => dealershipOpen(), () => arenaHubOpen(), () => repairOpen(), () => cafeOpen()][i]());
+    const car = state?.cars?.p1;
+    if (car && (menu || home.open)) { car.speed = 0; car.steer = 0; car.boostUntil = 0; Object.assign(gearbox, { gear: 1, rpm: 1000, shifting: false, until: 0 }); }
+    inner(dt);
+  };
+})();
