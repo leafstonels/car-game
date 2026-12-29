@@ -12,7 +12,7 @@
       vec4 mv = viewMatrix * vec4(at, 1.0);
       vec2 way = (viewMatrix * vec4(stretch, 0.0)).xy; float len = length(way); way = len > 0.01 ? way / len : vec2(0.0, 1.0);
       float size = info.z * (kind == 6.0 ? 1.0 + t * 2.5 : kind == 1.0 ? 1.0 + t : 1.0 - t * 0.5);
-      mv.xy += (way * position.y * (1.0 + len * 0.09) + vec2(-way.y, way.x) * position.x) * size;
+      mv.xy += (way * position.y * (1.0 + len * 0.09) + vec2(way.y, -way.x) * position.x) * size;
       gl_Position = projectionMatrix * mv;
     }`;
   const fragmentShader = `uniform float clock; varying vec2 p; varying float t, kind, seed;
@@ -30,6 +30,7 @@
       else if (kind == 4.0) c = vec3(1.0, 0.75, 0.25);
       else if (kind == 5.0) { c = seed > 2.0 ? vec3(1.0) : vec3(0.2, 0.55, 1.0); a *= a * 0.35; }
       else { c = vec3(0.35); a *= 0.3; }
+      if (kind == 0.0 || kind == 2.0) a *= 0.6;
       if (a < 0.01) discard;
       gl_FragColor = vec4(c, a);
     }`;
@@ -65,7 +66,7 @@
     const k = s.power * rand(.75, 1.15); if (!k) return 0;
     for (const side of [-1, 1]) {
       if (on && !was) backfire(model, s.v, side);   // ignition bang
-      for (let i = many(150 * k); i--;) spit(model, s.v, side, 0, { jet: rand(7, 12) * k, life: rand(.07, .14), size: .42 * k });
+      for (let i = many(120 * k); i--;) spit(model, s.v, side, 0, { jet: rand(7, 12) * k, life: rand(.09, .17), size: .65 * k });
       for (let i = many(60 * k); i--;) spit(model, s.v, side, 1, { jet: rand(3, 7), life: rand(.18, .4), size: .24, keep: .55, spread: 1.6 });
       for (let i = many(25 * k); i--;) spit(model, s.v, side, 5, { jet: 1.5, life: .08, size: 1.7 * k, spread: .1 });
     }
@@ -73,7 +74,7 @@
   }
   function backfire(model, v, side) {
     for (let i = 0; i < 4; i++) spit(model, v, side, 3, { jet: rand(2, 4), life: rand(.05, .09), size: .36 });
-    for (let i = 0; i < 16; i++) spit(model, v, side, 2, { jet: rand(3, 11), life: rand(.06, .16), size: rand(.3, .75), spread: 1.4 });
+    for (let i = 0; i < 16; i++) spit(model, v, side, 2, { jet: rand(3, 11), life: rand(.06, .16), size: rand(.5, 1), spread: 1.4 });
     for (let i = 0; i < 9; i++) spit(model, v, side, 4, { jet: rand(5, 11), life: rand(.2, .45), size: .09, keep: .6, spread: 3.5 });
     for (let i = 0; i < 3; i++) spit(model, v, side, 6, { jet: rand(1, 3), life: rand(.5, .9), size: rand(.35, .6), keep: .25, spread: .8, to: smoke });
   }

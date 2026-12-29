@@ -10,7 +10,7 @@ let mapSize = 260;   // width of the small map, in pixels
 try { mapSize = Number(localStorage.getItem('rr-map')) || 260; } catch (e) { /* default */ }
 const applyMapSize = () => document.documentElement.style.setProperty('--map-w', mapSize + 'px');
 applyMapSize();
-const blurRow = () => matchMedia('(pointer: coarse)').matches ? '' : `<label class="line"><span>Motion blur</span><input type="range" min="0" max="100" value="${motionBlur}" data-blur></label><label class="line"><span>Map size</span><input type="range" min="180" max="480" step="10" value="${mapSize}" data-map></label>`;
+const blurRow = () => matchMedia('(pointer: coarse)').matches ? '' : `<label class="line"><span>Motion blur</span><input type="range" min="0" max="100" value="${motionBlur}" data-blur></label><label class="line"><span>Map size</span><input type="range" min="180" max="480" step="10" value="${mapSize}" data-map></label><button type="button" data-esc="gauge">${gaugeLabel()}</button>`;
 const saveBinds = () => { try { localStorage.setItem('rr-keys', JSON.stringify(binds)); } catch (e) { /* not saved */ } };
 const keyName = code => code.replace(/^(Key|Digit)/, '').replace(/^(Shift|Control|Alt)Left$/, '$1').replace(/^Arrow(.*)/, 'Arrow $1');
 
@@ -47,6 +47,7 @@ esc.addEventListener('click', event => {
   const act = event.target.dataset.esc; if (!act) return; event.target.blur();
   if (act === 'close') escClose();
   else if (act === 'theme') toggleTheme(event.target);
+  else if (act === 'gauge') toggleGauge(event.target);
   else if (act === 'home') { escClose(); openHome(); }
   else if (act === 'reset') { binds = defaultBinds(); saveBinds(); escPage('controls'); }
   else if (act.startsWith('bind:')) { escPage('controls'); waitingFor = act.slice(5); escBox.querySelector(`[data-esc="${act}"]`).textContent = 'Press a key…'; }
