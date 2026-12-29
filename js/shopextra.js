@@ -38,3 +38,27 @@ function extraActivate(option) {
   } else return false;
   rpRender(true); rpSay(`${option.label} fitted.`); return true;
 }
+
+// In the SPEEDOMETER section the view shows the highlighted speedometer, running, in place of the car.
+(() => {
+  const view = document.getElementById('rp-canvas'), box = document.createElement('div'), copy = document.createElement('canvas'), plain = document.createElement('div');
+  box.style.cssText = 'position:absolute;display:none;align-items:center;justify-content:center;pointer-events:none';
+  plain.className = 'speed-hud'; plain.style.cssText = 'position:static;transform:scale(2.4)'; plain.innerHTML = '<small>SPEED</small><strong>0</strong><span>KM/H</span>';
+  copy.style.cssText = 'width:min(90%,640px);height:auto'; box.append(copy, plain); view.after(box);
+  function frame() {
+    requestAnimationFrame(frame);
+    const on = typeof repairIsOpen !== 'undefined' && repairIsOpen && rpView.name === 'speedo';
+    view.style.visibility = on ? 'hidden' : ''; box.style.display = on ? 'flex' : 'none';
+    const option = on ? rpOptions()[rpView.index] : null, source = document.getElementById('gauge');
+    gaugeDemo = !!(option?.value && source);
+    if (!on) return;
+    // keep clear of the menu, whether it sits beside the view or under it
+    const area = view.getBoundingClientRect(), menu = document.getElementById('rp-menu').getBoundingClientRect(), beside = menu.width < area.width * .7;
+    Object.assign(box.style, { left: view.offsetLeft + (beside && menu.left < area.left + area.width / 2 ? menu.right - area.left : 0) + 'px', top: view.offsetTop + 'px',
+      width: (beside ? area.width - menu.width : area.width) + 'px', height: (beside ? area.height : Math.max(120, menu.top - area.top)) + 'px' });
+    copy.style.display = gaugeDemo ? '' : 'none'; plain.style.display = gaugeDemo ? 'none' : '';
+    if (gaugeDemo) { if (copy.width !== source.width) { copy.width = source.width; copy.height = source.height; } const c = copy.getContext('2d'); c.clearRect(0, 0, copy.width, copy.height); c.drawImage(source, 0, 0); }
+    else plain.querySelector('strong').textContent = Math.round(performance.now() / 70 % 100);
+  }
+  frame();
+})();

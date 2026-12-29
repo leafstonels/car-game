@@ -1,5 +1,5 @@
 /* ROAD RUMBLE — dial speedometer with separate nitro and jump dials (desktop). Settings switches between this and the old one. */
-let dials = true;
+let dials = true, gaugeDemo = false;   // demo: the repair shop's preview is showing
 try { dials = localStorage.getItem('rr-gauge') !== 'classic'; } catch (e) { /* default */ }
 const gaugeLabel = () => 'Speedometer: ' + (dials ? 'Dials' : 'Classic');
 const applyGauge = () => document.documentElement.classList.toggle('dials', dials);
@@ -28,12 +28,14 @@ html.dials .game-panel.world-mode:not(.home-open) #gauge{display:block}html.dial
   let shown = 1, nos = 0, hop = 0;
   function draw() {
     requestAnimationFrame(draw);
-    const car = state?.cars?.p1; if (!car || !canvas.offsetParent) return;
-    const spec = vehicleById(car.vehicle) || vehicleById('car'), speed = Math.abs(car.speed || 0), gear = gearbox.gear;
-    shown += (1 + (gearbox.rpm - 1000) / 5000 * 5.8 - shown) * .35;
-    const left = (car.boostUntil || 0) - Date.now(), ready = charge('wa-boost');
+    const real = state?.cars?.p1; if (!real || !(gaugeDemo || canvas.offsetParent)) return;
+    const phase = performance.now() / 7000 % 1, car = gaugeDemo ? { vehicle: real.vehicle, speed: phase * 13, boostUntil: 0 } : real;
+    const box = gaugeDemo ? { gear: 1 + Math.floor(phase * 6), rpm: 3600 + (phase * 6 % 1) * 2400 } : gearbox;
+    const spec = vehicleById(car.vehicle) || vehicleById('car'), speed = Math.abs(car.speed || 0), gear = box.gear;
+    shown += (1 + (box.rpm - 1000) / 5000 * 5.8 - shown) * .35;
+    const left = (car.boostUntil || 0) - Date.now(), ready = gaugeDemo ? 1 : charge('wa-boost');
     nos += ((left > 0 ? Math.min(1, left / (spec.boost?.durationMs || 1800)) : ready ?? 0) - nos) * .2;
-    const jump = charge('wa-jump'); hop += ((jump ?? 0) - hop) * .2;
+    const jump = gaugeDemo ? 1 : charge('wa-jump'); hop += ((jump ?? 0) - hop) * .2;
     c.setTransform(ratio, 0, 0, ratio, 0, 0); c.clearRect(0, 0, 350, 260);
     const X = 205, Y = 128;
     face(X, Y, 122);

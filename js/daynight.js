@@ -64,7 +64,7 @@ function buildStreetLights() {
   add(spots, new THREE.BoxGeometry(.11, .11, 2.4), metal, 7.5);
   add(heads2, new THREE.BoxGeometry(.6, .16, 1), metal, 7.5);
   add(heads2, new THREE.BoxGeometry(.46, .04, .82), lampGlow, 7.4);   // the LED panel
-  add(heads2, new THREE.PlaneGeometry(11, 11).rotateX(-Math.PI / 2), poolGlow, .19);
+  add(heads2, new THREE.PlaneGeometry(11, 11).rotateX(-Math.PI / 2), poolGlow, .09);
   add(heads2, cone(3, 7.3).translate(0, 7.3, 0), shaftGlow, 0);
   for (const s of heads2) { const glow = new THREE.Sprite(halo); glow.position.set(s.x, 7.32, s.z); glow.scale.set(1.9, 1.9, 1); street.add(glow); }
   lampSpots = [...heads2, ...WORLD.repair.plaza.lamps.map(([x, z]) => ({ x: x - .5, z }))]; scene.add(street);   // the real lights reach the repair yard too
