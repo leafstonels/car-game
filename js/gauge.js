@@ -40,7 +40,7 @@ html.dials .game-panel.world-mode:not(.home-open) #gauge{display:block}html.dial
     arc(X, Y, 104, 90 + 6.3 * 32, 90 + 8.4 * 32, '#8e1f1bd0', 24);
     for (let i = 0; i <= 16; i++) { const a = 90 + i * 16; c.beginPath(); c.moveTo(...at(X, Y, 116, a)); c.lineTo(...at(X, Y, i % 2 ? 110 : 105, a)); c.strokeStyle = '#ddd'; c.lineWidth = 2; c.stroke(); }
     for (let n = 0; n <= 8; n += 2) text(n, ...at(X, Y, 90, 90 + n * 32), 20, '#cfcac2');
-    text('KM/H', X, Y + 40, 15, '#bdb8b0'); text(Math.round(speed * 10 / WORLD_SPEED), X, Y + 70, 34);
+    text('KM/H', X, Y + 40, 15, '#bdb8b0'); text(speedReading(car), X, Y + 70, 34);
     needle(X, Y, 112, 90 + shown * 32);
     c.beginPath(); c.roundRect(272, 140, 74, 58, 26); c.fillStyle = '#2a2623'; c.fill(); c.strokeStyle = '#0b0a09'; c.lineWidth = 4; c.stroke();
     text(car.speed < -.3 ? 'R' : speed < .3 ? 'N' : gear, 309, 171, 40);

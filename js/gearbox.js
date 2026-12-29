@@ -1,8 +1,13 @@
 /* ROAD RUMBLE — six-speed automatic for your car in the open world. Loaded after fx.js. */
 const gearbox = { gear: 1, rpm: 1000, shifting: false, until: 0 };
+// What the speedometer shows: low speeds read lower, so a crawling car no longer says 40; top speed reads as before.
+function speedReading(car) {
+  const speed = Math.abs(car.speed || 0), top = (vehicleById(car.vehicle) || vehicleById('car')).topSpeed * WORLD_SPEED;
+  return Math.round(speed * 10 / WORLD_SPEED * Math.min(1, Math.sqrt(speed / top)));
+}
 (() => {
   const UP = [0, .24, .42, .58, .73, .87];   // share of top speed where each gear starts
-  const PULL = [1.7, 1.4, 1.2, 1.05, .95, .85];   // low gears pull harder
+  const PULL = [1.15, 1.05, 1, .9, .8, .7];   // low gears pull harder
   const plainDrive = drive;
   drive = (car, input, dt, now) => {
     const before = car.speed; plainDrive(car, input, dt, now);
@@ -24,10 +29,14 @@ const gearbox = { gear: 1, rpm: 1000, shifting: false, until: 0 };
       const limit = top * (boosting ? spec.boost?.speedMultiplier || 1.6 : 1);
       car.speed = g.shifting ? before * (1 - .12 * dt) : Math.min(Math.max(limit, before), before + (car.speed - before) * PULL[g.gear - 1]);
     }
+    // lifting off: roll on and slow gently, instead of the game's hard friction
+    if (!input.up && !input.down && !airborne) car.speed = Math.sign(before) * Math.max(0, Math.abs(before) * Math.pow(.78, dt) - .35 * dt);
     const lo = UP[g.gear - 1], hi = UP[g.gear] ?? 1, within = Math.max(0, (share - lo) / (hi - lo));
     const target = car.speed < -.3 ? 1000 + share * 4000 : g.gear === 1 ? 1000 + within * 5000 : g.gear === 6 ? Math.min(6000, 3900 + within * 1100) : 3700 + within * 2300;
     g.rpm += (Math.min(6000, target) - g.rpm) * Math.min(1, dt * (g.shifting ? 14 : 22));
   };
+  const plainHud = updateWorldHud;
+  updateWorldHud = car => { plainHud(car); setText(ui.speed, speedReading(car)); };
   // the camera surges a little each time the drive is cut, so you see the shift as well as hear it
   const follow = followLocalCar;
   followLocalCar = dt => {
