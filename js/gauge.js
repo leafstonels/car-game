@@ -1,9 +1,8 @@
 /* ROAD RUMBLE — dial speedometer with separate nitro and jump dials (desktop). Settings switches between this and the old one. */
-let dials = true, gaugeDemo = false;   // demo: the repair shop's preview is showing
-try { dials = localStorage.getItem('rr-gauge') !== 'classic'; } catch (e) { /* default */ }
-const gaugeLabel = () => 'Speedometer: ' + (dials ? 'Dials' : 'Classic');
-const applyGauge = () => document.documentElement.classList.toggle('dials', dials);
-function toggleGauge(button) { dials = !dials; applyGauge(); button.textContent = gaugeLabel(); try { localStorage.setItem('rr-gauge', dials ? 'dials' : 'classic'); } catch (e) { /* not saved */ } }
+const GAUGES = { dials: 'DIALS', silver: 'SILVER', neon: 'NEON', classic: 'CLASSIC' };
+let gaugeStyle = 'dials', gaugeDemo = false;   // demo: the repair shop's preview is showing
+try { const saved = localStorage.getItem('rr-gauge'); if (GAUGES[saved]) gaugeStyle = saved; } catch (e) { /* default */ }
+const applyGauge = () => document.documentElement.classList.toggle('dials', gaugeStyle !== 'classic');
 applyGauge();
 (() => {
   if (matchMedia('(pointer: coarse)').matches) return;
@@ -26,6 +25,37 @@ html.dials .game-panel.world-mode:not(.home-open) #gauge{display:block}html.dial
     if (!fitted) text(missing, x, y + 45, 9);
   }
   let shown = 1, nos = 0, hop = 0;
+  let best = 0;
+  const line = (a, b, colour, width) => { c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.strokeStyle = colour; c.lineWidth = width; c.stroke(); };
+  const disc = (x, y, r, fill) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = fill; c.fill(); };
+  const shine = (x, y, r, from, to) => { const g = c.createLinearGradient(x - r, y - r, x + r, y + r); g.addColorStop(0, from); g.addColorStop(1, to); return g; };
+  // white dial with a chrome rim, the top speed you have reached, and a small nitro gauge
+  function silver(kmh, level) {
+    const X = 218, Y = 130, to = v => 90 + Math.min(248, v) / 240 * 270;
+    disc(X, Y, 128, shine(X, Y, 128, '#8a8a8a', '#141414')); disc(X, Y, 121, shine(X, Y, 121, '#ffffff', '#d4d4d4'));
+    for (let v = 0; v <= 240; v += 5) line(at(X, Y, 118, to(v)), at(X, Y, v % 20 ? 111 : 103, to(v)), '#222', v % 20 ? 1 : 3);
+    for (let v = 0; v <= 240; v += 20) text(v, ...at(X, Y, 87, to(v)), 13, '#1c1c1c');
+    disc(X, Y, 68, shine(X, Y, 68, '#8f8f8f', '#f2f2f2'));
+    text('max speed', X, Y - 46, 10, '#222'); text(best + ' KM/H', X, Y - 30, 15, '#111');
+    const x = X + 30, y = Y + 74;
+    arc(x, y, 34, 180, 315, '#333', 2);
+    [['0', 180], ['1/2', 247], ['1', 315]].forEach(([s, a]) => text(s, ...at(x, y, 43, a), 11, '#111'));
+    line([x, y], at(x, y, 33, 180 + level * 135), '#444', 3); disc(x, y, 5, '#666'); text('NOS', x + 14, y + 12, 9, '#333');
+    needle(X, Y, 108, to(kmh)); disc(X, Y, 19, shine(X, Y, 19, '#ffffff', '#777'));
+  }
+  // red arc dial with a digital readout; the green ring is nitro and the blue ring is jump
+  function neon(kmh, level, hop) {
+    const X = 218, Y = 130, to = v => 145 + Math.min(258, v);
+    disc(X, Y, 129, '#000');
+    arc(X, Y, 123, -90, -90 + 359.9 * level, shine(X, Y, 123, '#9dffb0', '#7dff00'), 9);
+    arc(X, Y, 110, -90, -90 + 359.9 * hop, shine(X, Y, 110, '#0a2bff', '#00d0ff'), 6);
+    const glow = c.createRadialGradient(X, Y, 60, X, Y, 102); glow.addColorStop(0, '#ff303000'); glow.addColorStop(1, '#ff3c46d0');
+    c.beginPath(); c.arc(X, Y, 102, rad(145), rad(395)); c.arc(X, Y, 62, rad(395), rad(145), true); c.fillStyle = glow; c.fill();
+    for (let v = 0; v <= 250; v += 10) line(at(X, Y, 98, to(v)), at(X, Y, v % 20 === 10 ? 86 : 91, to(v)), '#fff', 2);
+    for (let v = 10; v <= 250; v += 40) text(v, ...at(X, Y, 73, to(v)), 13, '#fff');
+    text('km/h', X, Y - 30, 13, '#fff'); needle(X, Y, 96, to(kmh)); disc(X, Y, 9, '#fff');
+    c.font = '700 40px "Courier New", monospace'; c.fillStyle = '#fff'; c.textAlign = 'center'; c.fillText(String(kmh).padStart(3, '0'), X, Y + 65);
+  }
   function draw() {
     requestAnimationFrame(draw);
     const real = state?.cars?.p1; if (!real || !(gaugeDemo || canvas.offsetParent)) return;
@@ -37,6 +67,9 @@ html.dials .game-panel.world-mode:not(.home-open) #gauge{display:block}html.dial
     nos += ((left > 0 ? Math.min(1, left / (spec.boost?.durationMs || 1800)) : ready ?? 0) - nos) * .2;
     const jump = gaugeDemo ? 1 : charge('wa-jump'); hop += ((jump ?? 0) - hop) * .2;
     c.setTransform(ratio, 0, 0, ratio, 0, 0); c.clearRect(0, 0, 350, 260);
+    const kmh = speedReading(car); if (!gaugeDemo) best = Math.max(best, kmh);
+    if (gaugeStyle === 'silver') return silver(kmh, nos);
+    if (gaugeStyle === 'neon') return neon(kmh, ready === null ? 0 : nos, jump === null ? 0 : hop);
     const X = 205, Y = 128;
     face(X, Y, 122);
     arc(X, Y, 104, 90 + 6.3 * 32, 90 + 8.4 * 32, '#8e1f1bd0', 24);

@@ -10,15 +10,16 @@ function loadHorn() {
   return fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(d => new Promise((ok, no) => snd.ctx.decodeAudioData(d, ok, no))).then(b => { snd.myHorn = b; }).catch(() => console.warn('horn not loaded', url));
 }
 addEventListener('pointerdown', () => { soundStart(); loadHorn(); }, { once: true });
+let gaugeFitted = gaugeStyle;   // the one you chose, whatever is being previewed
 const extraCategories = id => [
   { key: 'trans', name: 'TRANSMISSION', level: transLevel(id), sub: level => (level ? STAGE_NAMES[level] : 'STOCK'), max: 3 },
   { key: 'horn', name: 'HORN', level: -1, sub: () => { const i = HORN_FILES.indexOf(store.get('rr-horn')); return i < 0 ? 'STANDARD' : `HORN ${i + 1}`; }, max: 0 },
-  { key: 'speedo', name: 'SPEEDOMETER', level: -1, sub: () => (dials ? 'DIALS' : 'CLASSIC'), max: 0 },
+  { key: 'speedo', name: 'SPEEDOMETER', level: -1, sub: () => GAUGES[gaugeFitted], max: 0 },
 ];
 const pick = (label, on, value) => ({ label, value, state: on ? 'on' : 'free', detail: on ? 'FITTED' : 'FREE', tune: rpTune() });
 function extraOptions(name) {
   if (name === 'horn') { const now = store.get('rr-horn') || ''; return [pick('STANDARD HORN', !HORN_FILES.includes(now), ''), ...HORN_FILES.map((url, i) => pick(`HORN ${i + 1}`, now === url, url))]; }
-  if (name === 'speedo') return [pick('DIALS', dials, true), pick('CLASSIC', !dials, false)];
+  if (name === 'speedo') return Object.entries(GAUGES).map(([id, label]) => pick(label, gaugeFitted === id, id));
   if (name !== 'trans') return null;
   const have = transLevel(rpCar());
   return [0, 1, 2, 3].map(level => { const state = have >= level ? 'on' : have === level - 1 ? 'buy' : 'locked';
@@ -28,8 +29,9 @@ function extraOptions(name) {
 // returns true when the choice belonged to one of these sections
 function extraActivate(option) {
   const name = rpView.name;
+  if (name === 'speedo') gaugeFitted = option.value;
   if (name === 'horn') { store.set('rr-horn', option.value); soundStart(); loadHorn().then(() => horn()); }
-  else if (name === 'speedo') { dials = option.value; applyGauge(); store.set('rr-gauge', dials ? 'dials' : 'classic'); }
+  else if (name === 'speedo') { gaugeStyle = option.value; applyGauge(); store.set('rr-gauge', gaugeStyle); }
   else if (name === 'trans') {
     if (option.state === 'on') return true;
     if (option.state === 'locked') { rpSay(`Install ${STAGE_NAMES[option.level - 1]} first.`); return true; }
@@ -50,7 +52,8 @@ function extraActivate(option) {
     const on = typeof repairIsOpen !== 'undefined' && repairIsOpen && rpView.name === 'speedo';
     view.style.visibility = on ? 'hidden' : ''; box.style.display = on ? 'flex' : 'none';
     const option = on ? rpOptions()[rpView.index] : null, source = document.getElementById('gauge');
-    gaugeDemo = !!(option?.value && source);
+    gaugeDemo = !!(option && option.value !== 'classic' && source);
+    gaugeStyle = gaugeDemo ? option.value : gaugeFitted;   // show the highlighted one without fitting it
     if (!on) return;
     // keep clear of the menu, whether it sits beside the view or under it
     const area = view.getBoundingClientRect(), menu = document.getElementById('rp-menu').getBoundingClientRect(), beside = menu.width < area.width * .7;
