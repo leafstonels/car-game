@@ -16,7 +16,7 @@ function speedReading(car) {
     const boosting = now < (car.boostUntil || 0), airborne = car.y > 0, g = gearbox;
     if (now >= g.until + 120 && !airborne) {   // a short rest between shifts
       if (car.speed > 0 && input.up && g.gear < 6 && share >= UP[g.gear]) {
-        g.gear++; g.until = now + (boosting ? 160 : 260);
+        g.gear++; g.until = now + (boosting ? 160 : 260) * (1 - .23 * transLevel(car.vehicle.split('~')[0]));
         if (snd.ctx) { blip(130, .14, { to: 60, volume: .35, bus: 'car' }); blip(1400, .07, { noisy: true, volume: .25, bus: 'car' }); }   // the clunk and bark
         if (g.gear > 2) exhaustFlame(60);
       } else if (g.gear > 1 && (car.speed <= .3 || share < UP[g.gear - 1] - .05)) {
@@ -27,7 +27,7 @@ function speedReading(car) {
     // no drive while the clutch is in; otherwise the gear decides how hard the car pulls
     if (input.up && !input.down && !airborne && before >= 0 && car.speed > before) {
       const limit = top * (boosting ? spec.boost?.speedMultiplier || 1.6 : 1);
-      car.speed = g.shifting ? before * (1 - .12 * dt) : Math.min(Math.max(limit, before), before + (car.speed - before) * PULL[g.gear - 1]);
+      car.speed = g.shifting ? before * (1 - .12 * dt) : Math.min(Math.max(limit, before), before + (car.speed - before) * PULL[g.gear - 1] * (1 + .05 * transLevel(car.vehicle.split('~')[0])));
     }
     // lifting off: roll on and slow gently, instead of the game's hard friction
     if (!input.up && !input.down && !airborne) car.speed = Math.sign(before) * Math.max(0, Math.abs(before) * Math.pow(.78, dt) - .35 * dt);

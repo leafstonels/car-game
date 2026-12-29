@@ -163,6 +163,7 @@ const rpCategories = id => [
   { key: 'nitro', name: 'NITRO', sub: level => (level ? STAGE_NAMES[level] : vehicleById(id).boost ? 'BUILT IN' : 'NONE'), max: 3 },
   { key: 'special', name: SPECIALS[id].name, sub: level => (level ? STAGE_NAMES[level] : id === 'roadster' ? 'BUILT IN' : id === 'car' || ['car130', 'pantera', 'e46', 'whiplash', 'lfa', 'gullwing'].includes(id) ? 'NONE' : 'STOCK'), max: 3 },
   { key: 'guns', name: 'GUNS', sub: level => (level ? 'INSTALLED' : 'NONE'), max: 1 },
+  ...extraCategories(id),
 ];
 const rpCar = () => garage.equipped;
 const rpTune = () => garageTuneOf(rpCar());
@@ -173,7 +174,8 @@ const rpOwned = () => SHOP_CARS.filter(item => garage.owned[item.id]).map(item =
 // The options of the menu that is showing. Each: { label, detail, state: 'on' | 'buy' | 'locked' | 'free', price, tune (what the car would have) , colour }
 function rpOptions() {
   const id = rpCar(), tune = rpTune(), name = rpView.name, out = [];
-  if (name === 'root') return rpCategories(id).map(cat => ({ cat: cat.key, label: cat.name, detail: cat.sub(cat.key === 'paint' ? 0 : tune[cat.key]), level: cat.key === 'paint' ? -1 : tune[cat.key], max: cat.max, tune }));
+  if (name === 'root') return rpCategories(id).map(cat => ({ cat: cat.key, label: cat.name, detail: cat.sub(cat.level ?? (cat.key === 'paint' ? 0 : tune[cat.key])), level: cat.level ?? (cat.key === 'paint' ? -1 : tune[cat.key]), max: cat.max, tune }));
+  const extra = extraOptions(name); if (extra) return extra;
   if (name === 'paint') return shopPaintsFor(id).map(paint => ({ label: paint.name.toUpperCase(), colour: paint.hex, state: garage.owned[id].colour === paint.hex ? 'on' : 'free', detail: garage.owned[id].colour === paint.hex ? 'APPLIED' : 'FREE', tune }));
   if (name === 'guns') return [{ label: 'NO GUNS', state: tune.guns ? 'locked' : 'on', detail: tune.guns ? '' : 'FITTED', tune: { ...tune, guns: 0 }, level: 0 }, { label: GUNS.name, state: tune.guns ? 'on' : 'buy', detail: tune.guns ? 'INSTALLED' : '', price: REPAIR_PRICES.guns[0], level: 1, tune: { ...tune, guns: 1 }, text: GUNS.blurb }];
   const key = name, base = vehicleById(id), special = key === 'special';
@@ -354,6 +356,7 @@ function rpBack() {
 function rpActivate() {
   const options = rpOptions(), option = options[rpView.index]; if (!option) return;
   if (rpView.name === 'root') { rpOpenMenu(option.cat); return; }
+  if (extraActivate(option)) return;
   const id = rpCar();
   if (rpView.name === 'paint') {
     if (option.state === 'on') return; garage.owned[id].colour = option.colour; garageCommit(); rp.paintPreview = ''; rpRender(); rpSay(`${option.label.charAt(0) + option.label.slice(1).toLowerCase()} applied.`); rp.fx = { type: 'paint', t0: performance.now() }; return;

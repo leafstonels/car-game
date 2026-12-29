@@ -68,7 +68,8 @@ function blip(frequency, length, { type = 'sine', volume = .2, to = frequency, d
   (f ? source.connect(f) : source).connect(gain).connect(snd[bus]); source.start(t); source.stop(t + length + .05);
 }
 const horn = () => {
-  if (snd.horn && snd.ctx.state === 'running') { const s = snd.ctx.createBufferSource(); s.buffer = snd.horn; s.connect(snd.car); s.start(0, 0, 1.2); return; }
+  const own = snd.myHorn || snd.horn;
+  if (own && snd.ctx.state === 'running') { const s = snd.ctx.createBufferSource(); s.buffer = own; s.connect(snd.car); s.start(0, 0, 1.2); return; }
   for (const f of [392, 494]) blip(f, .45, { type: 'square', volume: .09, bus: 'car' });
 };
 const coins = () => [988, 1319, 1760].forEach((f, i) => blip(f, .22, { type: 'triangle', volume: .2, delay: i * .08 }));
