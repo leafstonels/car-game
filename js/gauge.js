@@ -1,5 +1,5 @@
 /* ROAD RUMBLE — dial speedometer with separate nitro and jump dials (desktop). Settings switches between this and the old one. */
-const GAUGES = { dials: 'DIALS', silver: 'SILVER', neon: 'NEON', classic: 'CLASSIC' };
+const GAUGES = { dials: 'DIALS', silver: 'SILVER', neon: 'NEON', sport: 'SPORT', classic: 'CLASSIC' };
 let gaugeStyle = 'dials', gaugeDemo = false;   // demo: the repair shop's preview is showing
 try { const saved = localStorage.getItem('rr-gauge'); if (GAUGES[saved]) gaugeStyle = saved; } catch (e) { /* default */ }
 const applyGauge = () => document.documentElement.classList.toggle('dials', gaugeStyle !== 'classic');
@@ -35,7 +35,7 @@ html.dials .game-panel.world-mode:not(.home-open) #gauge{display:block}html.dial
     for (let v = 0; v <= 240; v += 5) line(at(X, Y, 118, to(v)), at(X, Y, v % 20 ? 111 : 103, to(v)), '#222', v % 20 ? 1 : 3);
     for (let v = 0; v <= 240; v += 20) text(v, ...at(X, Y, 87, to(v)), 13, '#1c1c1c');
     disc(X, Y, 68, shine(X, Y, 68, '#8f8f8f', '#f2f2f2'));
-    text('current speed', X, Y - 46, 10, '#222'); text(kmh + ' KM/H', X, Y - 30, 15, '#111');
+    text(kmh + ' KM/H', X, Y - 30, 15, '#111');
     const x = X + 30, y = Y + 74;
     arc(x, y, 34, 180, 315, '#333', 2);
     [['0', 180], ['1/2', 247], ['1', 315]].forEach(([s, a]) => text(s, ...at(x, y, 43, a), 11, '#111'));
@@ -55,6 +55,27 @@ html.dials .game-panel.world-mode:not(.home-open) #gauge{display:block}html.dial
     text('km/h', X, Y - 30, 13, '#fff'); needle(X, Y, 96, to(kmh)); disc(X, Y, 9, '#fff');
     c.font = '700 40px "Courier New", monospace'; c.fillStyle = '#fff'; c.textAlign = 'center'; c.fillText(String(kmh).padStart(3, '0'), X, Y + 65);
   }
+  // yellow scale, gear badge and distance driven; a small rev counter with a segmented nitro bar; the bottom arc is jump
+  let metres = 0, seen = 0;
+  function sport(kmh, level, hop, rpm, gear) {
+    const x = 88, y = 184;
+    disc(x, y, 62, '#232325'); arc(x, y, 60, 0, 360, '#d9a93a', 1);
+    arc(x, y, 52, 60 + 9 * 21, 60 + 10 * 21, '#ff1e63', 4);
+    for (let n = 0; n <= 10; n++) { const a = 60 + n * 21; line(at(x, y, 55, a), at(x, y, 49, a), '#f2e65a', 2); text(n, ...at(x, y, 39, a), 11, '#fff'); }
+    needle(x, y, 36, 60 + Math.max(0, Math.min(10, rpm)) * 21);
+    for (let i = 0; i < 10; i++) arc(x, y, 72, 132 + i * 10, 140 + i * 10, i < Math.round(level * 10) ? '#2fe04a' : '#55565a', 4 + i);
+    c.fillStyle = '#2fe04a'; c.beginPath(); c.roundRect(14, 228, 13, 24, 4); c.fill(); c.fillRect(17, 222, 7, 6); text('N', 20.5, 240, 10, '#111');
+    const X = 232, Y = 124, to = v => 135 + Math.min(232, v) / 220 * 250;
+    disc(X, Y, 114, '#262628'); arc(X, Y, 112, 0, 360, '#d9a93a', 1);
+    arc(X, Y, 62, 135, to(kmh), '#8a3b2a', 13); arc(X, Y, 103, to(195), to(220), '#ff1e63', 6);
+    for (let v = 0; v <= 220; v += 10) line(at(X, Y, 100, to(v)), at(X, Y, v % 20 ? 95 : 90, to(v)), '#f2e65a', v % 20 ? 1 : 3);
+    for (let v = 0; v <= 220; v += 20) text(v, ...at(X, Y, 77, to(v)), 12, '#fff');
+    c.beginPath(); c.moveTo(...at(X, Y, 34, to(kmh))); c.lineTo(...at(X, Y, 92, to(kmh))); c.strokeStyle = '#ff1e63'; c.lineWidth = 3; c.stroke();
+    arc(X, Y, 33, 0, 360, '#d9a93a', 1); text(kmh, X, Y - 6, 26, '#fff'); text('km/h', X, Y + 15, 11, '#ddd');
+    disc(X + 27, Y + 28, 13, '#fff'); text(gear, X + 27, Y + 29, 17, '#ff1e63');
+    arc(X, Y, 100, 112, 68, '#55565a', 4, true); arc(X, Y, 100, 112, 112 - 44 * hop, '#2fe04a', 4, true);
+    text((metres / 1000).toFixed(1) + ' km', X, Y + 84, 11, '#fff'); text('JUMP', X, Y + 108, 8, '#8fe89c');
+  }
   function draw() {
     requestAnimationFrame(draw);
     const real = state?.cars?.p1; if (!real || !(gaugeDemo || canvas.offsetParent)) return;
@@ -69,6 +90,8 @@ html.dials .game-panel.world-mode:not(.home-open) #gauge{display:block}html.dial
     const kmh = speedReading(car);
     if (gaugeStyle === 'silver') return silver(kmh, nos);
     if (gaugeStyle === 'neon') return neon(kmh, ready === null ? 0 : nos, jump === null ? 0 : hop);
+    const tick = performance.now(); if (!gaugeDemo) metres += speed * Math.min(.1, (tick - seen) / 1000); seen = tick;
+    if (gaugeStyle === 'sport') return sport(kmh, ready === null ? 0 : nos, jump === null ? 0 : hop, shown, car.speed < -.3 ? 'R' : speed < .3 ? 'N' : gear);
     const X = 205, Y = 128;
     mini(58, 194, nos, ready !== null, 'NOS', '#5fd0ff', 'NO NITRO');
     mini(58, 70, hop, jump !== null, 'JUMP', '#6fe07a', 'NO JUMP');

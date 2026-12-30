@@ -31,6 +31,8 @@ function speedReading(car) {
     }
     // lifting off: roll on and slow gently, instead of the game's hard friction
     if (!input.up && !input.down && !airborne) car.speed = Math.sign(before) * Math.max(0, Math.abs(before) * Math.pow(.78, dt) - .35 * dt);
+    // braking: a firm, even slowdown (about 2 seconds from top speed); once stopped, S reverses as before
+    if (input.down && !input.up && !airborne && before > .5) car.speed = Math.max(.4, before - top / 2 * dt);
     const lo = UP[g.gear - 1], hi = UP[g.gear] ?? 1, within = Math.max(0, (share - lo) / (hi - lo));
     const target = car.speed < -.3 ? 1000 + share * 4000 : g.gear === 1 ? 1000 + within * 5000 : g.gear === 6 ? Math.min(6000, 3900 + within * 1100) : 3700 + within * 2300;
     g.rpm += (Math.min(6000, target) - g.rpm) * Math.min(1, dt * (g.shifting ? 14 : 22));
