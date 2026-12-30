@@ -13,7 +13,7 @@ html.dials .game-panel.world-mode:not(.home-open) #gauge{display:block}html.dial
   const rad = d => d * Math.PI / 180, at = (x, y, r, d) => [x + Math.cos(rad(d)) * r, y + Math.sin(rad(d)) * r];
   const arc = (x, y, r, from, to, colour, width, back) => { c.beginPath(); c.arc(x, y, r, rad(from), rad(to), back); c.strokeStyle = colour; c.lineWidth = width; c.stroke(); };
   const text = (s, x, y, size, colour = '#e8e8e8') => { c.fillStyle = colour; c.font = `700 ${size}px Arial`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(s, x, y); };
-  const face = (x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = '#14110fc4'; c.fill(); arc(x, y, r - 2, 0, 360, '#0b0a09', 4); };
+  const face = (x, y, r, fill = '#14110fc4') => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = fill; c.fill(); arc(x, y, r - 2, 0, 360, '#0b0a09', 4); };
   const needle = (x, y, r, angle) => { c.beginPath(); c.moveTo(...at(x, y, r * .16, angle + 180)); c.lineTo(...at(x, y, r, angle)); c.strokeStyle = '#e0281e'; c.lineWidth = 4; c.lineCap = 'round'; c.stroke(); c.lineCap = 'butt'; c.beginPath(); c.arc(x, y, r * .14, 0, 7); c.fillStyle = '#060505'; c.fill(); };
   // how full an ability is, from the game's own ability buttons; null when this car does not have it
   const charge = id => { const el = document.getElementById(id); return !el || el.classList.contains('hidden') ? null : (parseFloat(el.style.getPropertyValue('--f') || '100') / 100); };
@@ -25,30 +25,29 @@ html.dials .game-panel.world-mode:not(.home-open) #gauge{display:block}html.dial
     if (!fitted) text(missing, x, y + 45, 9);
   }
   let shown = 1, nos = 0, hop = 0;
-  let best = 0;
   const line = (a, b, colour, width) => { c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.strokeStyle = colour; c.lineWidth = width; c.stroke(); };
   const disc = (x, y, r, fill) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = fill; c.fill(); };
   const shine = (x, y, r, from, to) => { const g = c.createLinearGradient(x - r, y - r, x + r, y + r); g.addColorStop(0, from); g.addColorStop(1, to); return g; };
-  // white dial with a chrome rim, the top speed you have reached, and a small nitro gauge
+  // white dial with a chrome rim, your current speed, and a small nitro gauge
   function silver(kmh, level) {
     const X = 218, Y = 130, to = v => 90 + Math.min(248, v) / 240 * 270;
     disc(X, Y, 128, shine(X, Y, 128, '#8a8a8a', '#141414')); disc(X, Y, 121, shine(X, Y, 121, '#ffffff', '#d4d4d4'));
     for (let v = 0; v <= 240; v += 5) line(at(X, Y, 118, to(v)), at(X, Y, v % 20 ? 111 : 103, to(v)), '#222', v % 20 ? 1 : 3);
     for (let v = 0; v <= 240; v += 20) text(v, ...at(X, Y, 87, to(v)), 13, '#1c1c1c');
     disc(X, Y, 68, shine(X, Y, 68, '#8f8f8f', '#f2f2f2'));
-    text('max speed', X, Y - 46, 10, '#222'); text(best + ' KM/H', X, Y - 30, 15, '#111');
+    text('current speed', X, Y - 46, 10, '#222'); text(kmh + ' KM/H', X, Y - 30, 15, '#111');
     const x = X + 30, y = Y + 74;
     arc(x, y, 34, 180, 315, '#333', 2);
     [['0', 180], ['1/2', 247], ['1', 315]].forEach(([s, a]) => text(s, ...at(x, y, 43, a), 11, '#111'));
     line([x, y], at(x, y, 33, 180 + level * 135), '#444', 3); disc(x, y, 5, '#666'); text('NOS', x + 14, y + 12, 9, '#333');
     needle(X, Y, 108, to(kmh)); disc(X, Y, 19, shine(X, Y, 19, '#ffffff', '#777'));
   }
-  // red arc dial with a digital readout; the green ring is nitro and the blue ring is jump
+  // red arc dial with a digital readout; the green ring is jump and the blue ring is nitro
   function neon(kmh, level, hop) {
     const X = 218, Y = 130, to = v => 145 + Math.min(258, v);
     disc(X, Y, 129, '#000');
-    arc(X, Y, 123, -90, -90 + 359.9 * level, shine(X, Y, 123, '#9dffb0', '#7dff00'), 9);
-    arc(X, Y, 110, -90, -90 + 359.9 * hop, shine(X, Y, 110, '#0a2bff', '#00d0ff'), 6);
+    arc(X, Y, 123, -90, -90 + 359.9 * hop, shine(X, Y, 123, '#9dffb0', '#7dff00'), 9);
+    arc(X, Y, 110, -90, -90 + 359.9 * level, shine(X, Y, 110, '#0a2bff', '#00d0ff'), 6);
     const glow = c.createRadialGradient(X, Y, 60, X, Y, 102); glow.addColorStop(0, '#ff303000'); glow.addColorStop(1, '#ff3c46d0');
     c.beginPath(); c.arc(X, Y, 102, rad(145), rad(395)); c.arc(X, Y, 62, rad(395), rad(145), true); c.fillStyle = glow; c.fill();
     for (let v = 0; v <= 250; v += 10) line(at(X, Y, 98, to(v)), at(X, Y, v % 20 === 10 ? 86 : 91, to(v)), '#fff', 2);
@@ -67,11 +66,13 @@ html.dials .game-panel.world-mode:not(.home-open) #gauge{display:block}html.dial
     nos += ((left > 0 ? Math.min(1, left / (spec.boost?.durationMs || 1800)) : ready ?? 0) - nos) * .2;
     const jump = gaugeDemo ? 1 : charge('wa-jump'); hop += ((jump ?? 0) - hop) * .2;
     c.setTransform(ratio, 0, 0, ratio, 0, 0); c.clearRect(0, 0, 350, 260);
-    const kmh = speedReading(car); if (!gaugeDemo) best = Math.max(best, kmh);
+    const kmh = speedReading(car);
     if (gaugeStyle === 'silver') return silver(kmh, nos);
     if (gaugeStyle === 'neon') return neon(kmh, ready === null ? 0 : nos, jump === null ? 0 : hop);
     const X = 205, Y = 128;
-    face(X, Y, 122);
+    mini(58, 194, nos, ready !== null, 'NOS', '#5fd0ff', 'NO NITRO');
+    mini(58, 70, hop, jump !== null, 'JUMP', '#6fe07a', 'NO JUMP');
+    face(X, Y, 122, '#1b1816');   // solid, so the small dials tuck in behind it
     arc(X, Y, 104, 90 + 6.3 * 32, 90 + 8.4 * 32, '#8e1f1bd0', 24);
     for (let i = 0; i <= 16; i++) { const a = 90 + i * 16; c.beginPath(); c.moveTo(...at(X, Y, 116, a)); c.lineTo(...at(X, Y, i % 2 ? 110 : 105, a)); c.strokeStyle = '#ddd'; c.lineWidth = 2; c.stroke(); }
     for (let n = 0; n <= 8; n += 2) text(n, ...at(X, Y, 90, 90 + n * 32), 20, '#cfcac2');
@@ -79,8 +80,6 @@ html.dials .game-panel.world-mode:not(.home-open) #gauge{display:block}html.dial
     needle(X, Y, 112, 90 + shown * 32);
     c.beginPath(); c.roundRect(272, 140, 74, 58, 26); c.fillStyle = '#2a2623'; c.fill(); c.strokeStyle = '#0b0a09'; c.lineWidth = 4; c.stroke();
     text(car.speed < -.3 ? 'R' : speed < .3 ? 'N' : gear, 309, 171, 40);
-    mini(58, 194, nos, ready !== null, 'NOS', '#5fd0ff', 'NO NITRO');
-    mini(58, 70, hop, jump !== null, 'JUMP', '#6fe07a', 'NO JUMP');
   }
   draw();
 })();
