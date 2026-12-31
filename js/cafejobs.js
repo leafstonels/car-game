@@ -38,6 +38,7 @@ html[data-look] .cf-head{background:none!important;color:var(--home-ink)!importa
 html[data-look] .cf-menu button{border:2px solid var(--home-ink)!important;border-radius:8px!important;background:var(--home-card)!important;color:var(--home-ink)!important;box-shadow:2px 2px 0 var(--home-ink)!important;font-family:var(--home-label)!important;text-shadow:none!important}
 html[data-look] .cf-menu button.cf-gate.on,html[data-look] .cf-menu button.cf-go{background:var(--home-sky)!important;color:var(--home-on-pastel)!important;font:italic 800 1.5rem var(--home-display)!important}
 html[data-look] .cf-menu button:disabled{opacity:.45}html[data-look] .cf-slider{display:none!important}html[data-look] .cf-menu em,html[data-look] .cf-menu i,html[data-look] .cf-menu p,html[data-look] .cf-head b{color:inherit!important}
+html[data-look] .cf-win{height:100%!important;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important}
 .cf-job:empty{display:none}</style>`);
   const way = Object.assign(document.createElement('div'), { id: 'cf-way', hidden: true }); way.innerHTML = '<i>▲</i><span><b></b><small></small></span>';
   ui.game.querySelector('.canvas-wrap').append(way);
@@ -86,7 +87,7 @@ html[data-look] .cf-menu button:disabled{opacity:.45}html[data-look] .cf-slider{
       }
     }
     const busy = !!cafeJob;
-    way.hidden = trail.visible = beam.visible = busy; customer.visible = busy || now < thanks;
+    trail.visible = beam.visible = busy; way.hidden = !busy; customer.visible = busy || now < thanks;
     if (customer.visible) { customer.rotation.y = Math.atan2(car.x - customer.position.x, car.z - customer.position.z); arm.rotation.z = 2.5 + Math.sin(now / 160) * .4; }
     hud.job.textContent = !busy && now < hud.until ? hud.note : '';
     cafeArrow.visible = !busy; cafeArrow.position.y = 5.5 + Math.sin(now / 200) * .5; cafeMark.visible = false;

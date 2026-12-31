@@ -87,6 +87,7 @@ const settingsButton = document.querySelector('[data-home="options"]'); settings
 settingsButton.addEventListener('click', event => { event.stopPropagation(); settingsButton.blur(); escOpen(); });
 // The game's own clock sits above the small map, in step with the sun and moon.
 document.head.insertAdjacentHTML('beforeend', `<style>#world-hint{display:none!important}
+@media (pointer:fine){#home-back{display:none!important}}
 #map-clock{position:absolute;left:16px;z-index:3;display:none;padding:7px 14px;border-radius:99px;background:#10151fe6;color:#fff3df;font:800 14px Arial;font-variant-numeric:tabular-nums;pointer-events:none}
 @media (pointer:fine){.game-panel.world-mode:not(.home-open) #map-clock{display:block}html .world-mode .cf-map:not(.big){width:var(--map-w,260px)!important;max-width:45%}}</style>`);
 const mapClock = Object.assign(document.createElement('div'), { id: 'map-clock' }); ui.game.querySelector('.canvas-wrap').append(mapClock);
